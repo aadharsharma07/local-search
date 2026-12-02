@@ -1,5 +1,8 @@
 # Update from the PC: Visit 1 done, Sprint 2 done
 
+> Written after Visit 1. Sprint 3 has since been built on the Mac; the API and open items below are
+> updated to match. The Visit 2 steps are in [docs/FIELD-VISIT.md](docs/FIELD-VISIT.md).
+
 Read this on the Mac before picking the project back up. Details and reasons are in
 [docs/DECISIONS.md](docs/DECISIONS.md); the schedule is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -42,10 +45,23 @@ The bench on the PC improved a lot over the Visit 1 baseline and now beats the q
 few tens of milliseconds per search. The test set is small and the fixes were diagnosed on it, so
 treat that as optimistic.
 
-## For Sprint 3 (the popup) on the Mac
+## The daemon API (as of Sprint 3)
 
-The popup talks to `lsd serve`. On the Mac, run it without models and point it at the synthetic
-fixtures only (otherwise it indexes the Mac's own user folders):
+`lsd serve` listens on 127.0.0.1, port 7337 by default. The token is in `~/.local-search/token`,
+sent as `Authorization: Bearer <token>`. The popup (`ui/`) is its only client.
+
+- `GET /search?q=<text>&n=<1-50>&log=0|1&deep=0|1` → `{ q, ms, queryId, deep, hits: [{ paths, files, score, snippet, page, trace }] }`.
+  `files` holds each path's id, name, folder, kind, date and size. Searches are logged only with
+  `log=1` (the popup sends that once you stop typing or open a result), and then `queryId` is set.
+  `deep=1` is search harder: query expansion and rerank for this search, models loaded on demand.
+- `POST /feedback` `{ queryId, fileId, action: "open" | "open_folder" | "none", rank }` → `204`.
+  Opens for similar past searches boost those files a little (`trace.opened`).
+- `GET /status` → `{ files: { indexed, queued, … }, indexer: "idle" | "scanning" | "indexing" | "paused" | "off", deep }`
+- `GET /config` → `{ roots, hotkey }`
+- `POST /reindex` → `202`
+
+On the Mac, run it without models against the fixtures only (otherwise it indexes the Mac's own
+user folders):
 
 ```sh
 mkdir -p ~/.local-search
@@ -53,24 +69,12 @@ printf 'roots:\n  - %s/fixtures/corpus\n' "$PWD" > ~/.local-search/config.yaml
 pnpm lsd serve --embedder hash
 ```
 
-`lsd serve` scans and indexes on start (the fixtures take seconds), then answers on the API below.
+## Open items (for Visit 2)
 
-API (127.0.0.1, port 7337 by default; token in `~/.local-search/token`, sent as
-`Authorization: Bearer <token>`):
-
-- `GET /search?q=<text>&n=<1-50>` → `{ q, ms, hits: [{ paths, score, snippet, page, trace }] }`
-  (`paths[0]` is the file to open; `trace` explains the score, including plan boosts)
-- `GET /status` → `{ files: { indexed, queued, skipped, failed, … }, indexer: "idle" | "scanning" | "indexing" | "paused" | "off" }`
-- `POST /reindex` → `202`
-
-Searches sent through the API are logged with their plan in the `queries` table, ready for the
-feedback work in Sprint 3.
-
-## Open items
-
-- One image-only search in the private test set still misses; look at OCR text and spelling
-  variants on the next visit.
+- One image-only search in the private test set still misses: diagnose it with `lsd why`.
 - The GPU-busy pause is unit-tested with a fake probe but hasn't been watched during a game.
-- The private test set is small; adding searches would make the next tuning round trustworthy.
+- The private test set has 8 searches; Visit 2 grows it to 25 or more written by hand.
+- Not yet run on Windows: the daemon at logon, the popup installer and hotkey, thumbnails, the
+  schema v2 upgrade on the real index, and search harder with the real models.
 - The field kit's own default roots and the daemon's config are separate files (`fieldkit.yaml`
   in the repo root, gitignored; `~/.local-search/config.yaml`).

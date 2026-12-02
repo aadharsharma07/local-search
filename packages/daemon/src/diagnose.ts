@@ -83,10 +83,13 @@ export function suggestTests(db: DB, existing: { q: string; expected: string[] }
   return [...byPair.values()].sort((a, b) => b.opens - a.opens);
 }
 
-/** Append accepted suggestions to a test set file (absolute paths), keeping everything else. */
+/**
+ * Append accepted suggestions to a test set file (absolute paths), keeping everything else. They are
+ * marked `from: "opened"` so bench can keep them apart from hand-written searches.
+ */
 export function appendTests(file: string, add: { q: string; path: string }[]): number {
-  const raw = JSON.parse(readFileSync(file, "utf8")) as { queries: { q: string; expected: string[] }[] };
-  for (const a of add) raw.queries.push({ q: a.q, expected: [a.path] });
+  const raw = JSON.parse(readFileSync(file, "utf8")) as { queries: { q: string; expected: string[]; from?: string }[] };
+  for (const a of add) raw.queries.push({ q: a.q, expected: [a.path], from: "opened" });
   writeFileSync(file, JSON.stringify(raw, null, 2) + "\n");
   return add.length;
 }

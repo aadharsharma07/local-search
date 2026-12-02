@@ -38,7 +38,7 @@ describe("bench", () => {
       JSON.stringify({
         queries: [
           { q: "office chair receipt", expected: ["chair.txt"] },
-          { q: "banana bread", expected: ["bread.txt"] },
+          { q: "banana bread", expected: ["bread.txt"], from: "opened" },
           { q: "how much is rent", expected: ["lease.txt"] },
           { q: "file that is not indexed", expected: ["missing.pdf"] },
         ],
@@ -50,5 +50,8 @@ describe("bench", () => {
     expect(r.perQuery.map((p) => p.hitAt)).toEqual([1, 1, 1]);
     expect(JSON.stringify(r)).not.toContain("banana");
     expect(r.embedder).toBe("hash-v1");
+    // Searches made from opens are scored apart from hand-written ones.
+    expect(r.bySource).toEqual({ written: { n: 2, recallAt5: 1, mrr: 1 }, opened: { n: 1, recallAt5: 1, mrr: 1 } });
+    expect(r.perQuery.map((p) => p.from)).toEqual([undefined, "opened", undefined]);
   });
 });

@@ -62,6 +62,6 @@ describe("lsd testset suggest", () => {
     const out = JSON.parse(readFileSync(file, "utf8"));
     expect(out.root).toBe("C:\\Users\\x");
     expect(out.queries).toHaveLength(2);
-    expect(out.queries[1]).toEqual({ q: s[0]!.q, expected: [P("/p/menu.txt")] });
+    expect(out.queries[1]).toEqual({ q: s[0]!.q, expected: [P("/p/menu.txt")], from: "opened" });
   });
 });

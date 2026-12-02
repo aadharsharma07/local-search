@@ -17,9 +17,14 @@ export interface BenchResult {
   queries: { total: number; inScope: number; outOfScope: number };
   recallAt5: number;
   mrr: number;
+  /**
+   * The same scores split by where each search came from. Judge --with-feedback on "written" only:
+   * "opened" searches were made from an open, which the feedback boost then rewards.
+   */
+  bySource: Record<"written" | "opened", { n: number; recallAt5: number; mrr: number }>;
   latencyMs: { p50: number; p95: number; max: number };
   /** Per in-scope query: rank of the first expected file (null = not in top 10). No query text. */
-  perQuery: { hitAt: number | null; needs?: string; ms: number }[];
+  perQuery: { hitAt: number | null; needs?: string; from?: string; ms: number }[];
 }
 
 const q = (xs: number[], p: number) => {
@@ -49,6 +54,12 @@ export async function bench(db: DB, embedder: Embedder, testset: TestSet, opts: 
   // Rank is by result position, so collapse duplicate paths back to their hit's position.
   const byHit = inScope.map((_, i) => rankings[i]!);
   const s = scoreRankings(inScope, byHit);
+  const r3 = (x: number) => Math.round(x * 1000) / 1000;
+  const part = (from: "written" | "opened") => {
+    const idx = inScope.map((t, i) => ((t.from ?? "written") === from ? i : -1)).filter((i) => i >= 0);
+    const ps = scoreRankings(idx.map((i) => inScope[i]!), idx.map((i) => byHit[i]!));
+    return { n: idx.length, recallAt5: idx.length ? r3(ps.recallAtK) : NaN, mrr: idx.length ? r3(ps.mrr) : NaN };
+  };
 
   return {
     createdAt: new Date().toISOString(),
@@ -61,10 +72,11 @@ export async function bench(db: DB, embedder: Embedder, testset: TestSet, opts: 
       feedback: (db.prepare("SELECT count(*) AS n FROM feedback WHERE action IN ('open', 'open_folder')").get() as { n: number }).n,
     },
     queries: { total: testset.queries.length, inScope: inScope.length, outOfScope: testset.queries.length - inScope.length },
-    recallAt5: Math.round(s.recallAtK * 1000) / 1000,
-    mrr: Math.round(s.mrr * 1000) / 1000,
+    recallAt5: r3(s.recallAtK),
+    mrr: r3(s.mrr),
+    bySource: { written: part("written"), opened: part("opened") },
     latencyMs: { p50: Math.round(q(times, 0.5)), p95: Math.round(q(times, 0.95)), max: Math.round(Math.max(0, ...times)) },
-    perQuery: s.perQuery.map((p, i) => ({ ...p, ms: Math.round(times[i]!) })),
+    perQuery: s.perQuery.map((p, i) => ({ ...p, ...(inScope[i]!.from ? { from: inScope[i]!.from } : {}), ms: Math.round(times[i]!) })),
   };
 }
 
@@ -79,6 +91,16 @@ export function writeBench(r: BenchResult, outDir: string): string {
     "",
     `- Queries in scope: ${r.queries.inScope} of ${r.queries.total} (the rest point at files not in this index)`,
     `- **recall@5: ${Math.round(r.recallAt5 * 1000) / 10}%** · MRR ${r.mrr}`,
+    ...(["written", "opened"] as const)
+      .filter((k) => r.bySource[k].n > 0)
+      .map((k) => {
+        const b = r.bySource[k];
+        const label = k === "written" ? "Written by hand" : "Made from opens (lsd testset suggest)";
+        return `- ${label}: ${b.n} · recall@5 ${Math.round(b.recallAt5 * 1000) / 10}% · MRR ${b.mrr}`;
+      }),
+    ...(r.withFeedback && r.bySource.opened.n
+      ? ["- With feedback on, compare the hand-written line only: searches made from opens are boosted by the open they came from."]
+      : []),
     `- Latency: p50 ${r.latencyMs.p50} ms · p95 ${r.latencyMs.p95} ms · max ${r.latencyMs.max} ms`,
     `- Index: ${JSON.stringify(r.index.states)} · ${r.index.chunks} chunks · ${r.index.feedback} opens recorded`,
     `- Feedback boost: ${r.withFeedback ? "on (--with-feedback)" : "off"}`,

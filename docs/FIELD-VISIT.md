@@ -121,13 +121,22 @@ re-embeds automatically.
 
 ## Visit 2 (after Sprint 3, about 2 hours)
 
-Before leaving: open GitHub → Actions → **popup build**, run it if the latest run is older than the
-last change to `ui/`, and check it's green. Its artifact **local-search-popup-windows** holds the
-installer.
+Before leaving: open GitHub → Actions and check that **ci** and **popup build** are green on the
+latest commit (run **popup build** by hand if its latest run is older than the last change to
+`ui/`). Its artifact **local-search-popup-windows** holds the installer. Downloading it needs a
+GitHub sign-in in the PC's browser, or `gh run download -n local-search-popup-windows` if `gh` is
+installed there. To save time, note 15–20 search ideas from memory beforehand (on your phone, not
+in the repo), at least 5 of them for pictures.
 
-1. **Update** (PowerShell, in the repo):
+The first hour is mostly setup: the daemon at logon, the hotkey, thumbnails, opening files, the
+index upgrade and search harder all run on Windows for the first time. Write the new test searches
+(step 3) while `lsd index` runs.
+
+1. **Update** (PowerShell, in the repo). First copy the index as a backup, since it is upgraded in
+   place (the models in the same folder don't need copying):
 
    ```powershell
+   Copy-Item $env:USERPROFILE\.local-search\index.sqlite $env:USERPROFILE\.local-search\index-before-visit2.sqlite
    git pull
    pnpm install
    pnpm typecheck; pnpm test
@@ -142,8 +151,9 @@ installer.
    pnpm lsd bench
    ```
 
-3. **Grow the test set** to 25 or more searches (Visit 1 has 8). Follow the mix in step 2 above, and
-   add at least 5 searches for images. `pnpm fieldkit testset check` must say "Ready". Bench again:
+3. **Grow the test set** to 25 or more searches written by hand (Visit 1 has 8). Follow the mix in
+   step 2 above, and add at least 5 searches for images. Write them before using the popup, so
+   they aren't shaped by what it shows. `pnpm fieldkit testset check` must say "Ready". Bench again:
    this is the number later sprints tune against.
 
 4. **Diagnose the image miss** and any new misses:
@@ -162,9 +172,19 @@ installer.
    pnpm lsd startup install
    ```
 
-   Sign out and back in (or run `pnpm lsd serve` once by hand), then run the installer from the
-   artifact. Press **Alt+Space**. If another app uses that shortcut, set `hotkey:` in
-   `%USERPROFILE%\.local-search\config.yaml` (for example `Ctrl+Alt+Space`) and restart the daemon.
+   Sign out and back in, then check the daemon started: `%USERPROFILE%\.local-search\daemon.log`
+   should show it listening. If it didn't (for example `pnpm` isn't found at logon), run
+   `pnpm lsd serve` by hand for this visit and note the error.
+
+   Run the installer from the artifact. It isn't signed, so Windows shows "Windows protected your
+   PC": click **More info**, then **Run anyway**. Press **Alt+Space**. If nothing happens, open the
+   popup from its tray icon (**Search**) instead, set `hotkey:` in
+   `%USERPROFILE%\.local-search\config.yaml` (for example `Ctrl+Alt+Space`), restart the daemon, then
+   quit the popup from the tray and start it again from the Start menu: it reads the hotkey when it
+   starts.
+
+   Check that image results show thumbnails, and that Enter opens a file and Ctrl+Enter shows it
+   in Explorer.
 
 6. **Watch the GPU pause:** start a game. Within a minute the popup's status line should say
    "indexing paused while the GPU is busy" (only while files are being indexed; touch a few files
@@ -182,7 +202,11 @@ installer.
    pnpm lsd bench --with-feedback
    ```
 
-   Compare the two benches: the difference is what learning from opens adds. Zip `reports\`,
+   Compare the two benches on the **"Written by hand"** line only. Searches that `testset suggest`
+   added are marked as made from opens, and with `--with-feedback` they are boosted by the very
+   open they came from, so they always look good. After about an hour of use the difference will
+   be small; the real measure is at Visit 3, if the popup keeps running and gets used in between.
+   Leave the daemon and popup running when you go. Zip `reports\`,
    `%USERPROFILE%\.local-search\config.yaml` and `testset.json` for the Mac as after Visit 1 (never
    into the repo).
 

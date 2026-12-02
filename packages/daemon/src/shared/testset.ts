@@ -12,6 +12,12 @@ export interface TestQuery {
   q: string;
   expected: string[]; // absolute after loading
   needs?: "ocr" | "captions";
+  /**
+   * "opened": added by `lsd testset suggest` from a file opened in the popup. Bench reports these
+   * apart from hand-written searches: with --with-feedback they are boosted by the very open
+   * they came from, so they can't show what learning adds.
+   */
+  from?: "opened";
   /** Optional hand labels so S4/S4b can score facet routing on real queries. */
   facets?: FacetLabels;
 }
@@ -32,7 +38,7 @@ export function loadTestSet(path: string, defaultRoot?: string): TestSet {
   const raw = JSON.parse(readFileSync(path, "utf8")) as {
     root?: string;
     now?: string;
-    queries: { q: string; expected: string[]; needs?: TestQuery["needs"]; facets?: FacetLabels }[];
+    queries: { q: string; expected: string[]; needs?: TestQuery["needs"]; from?: TestQuery["from"]; facets?: FacetLabels }[];
   };
   // A relative root is resolved against the test set file's folder.
   const base = join(path, "..");
