@@ -6,7 +6,8 @@ import { parseArgs } from "node:util";
 import { bench, compareDeep, writeBench } from "./bench.ts";
 import { CONFIG_PATH, DATA_DIR, defaultPython, loadDaemonConfig, REPO_ROOT, type DaemonConfig } from "./config.ts";
 import { appendTests, suggestTests, why } from "./diagnose.ts";
-import { deepSearch, loadExpander, loadReranker } from "./embed/extras.ts";
+import { deepSearch, IdleLoader, loadExpander, loadReranker, openOrganizer, ORGANIZER_URI } from "./embed/extras.ts";
+import { organize } from "./enrich/organize.ts";
 import { installStartup, removeStartup } from "./startup.ts";
 import { Indexer, startServer, writeToken } from "./serve.ts";
 import { loadTestSet } from "./shared/testset.ts";
@@ -25,6 +26,7 @@ Usage:
   lsd status                                         File counts by state
   lsd serve                                          Long-running: localhost API + background indexing
   lsd bench [--testset <file>] [--out <dir>] [--with-feedback] [--deep]
+  lsd organize [--clusters]                          Receipt fields and categories now (--clusters: rebuild them)
                                                      Score the index against the test set
   lsd why "<query>" <path>                           Why a file did or didn't come back (terminal only)
   lsd testset suggest [--testset <file>]             Turn searches you opened results for into test entries
@@ -70,6 +72,7 @@ async function main() {
       ocr: { type: "string", default: "auto" },
       "with-feedback": { type: "boolean", default: false },
       deep: { type: "boolean", default: false },
+      clusters: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -155,6 +158,26 @@ async function main() {
     return;
   }
 
+  if (cmd === "organize") {
+    const embedder = await makeEmbedder(values.embedder!);
+    const loader = new IdleLoader(() => openOrganizer(join(DATA_DIR, "models")));
+    const t0 = performance.now();
+    const r = await organize({
+      db,
+      embedder,
+      model: ORGANIZER_URI,
+      organizer: () => loader.get(),
+      forceClusters: values.clusters,
+      log: (m) => console.error(m),
+    });
+    await loader.close();
+    await embedder.close();
+    console.log(
+      `organize: ${r.records} records · ${r.placed} documents placed · clusters ${r.clusters ? `kept ${r.clusters.kept}, named ${r.clusters.named}, removed ${r.clusters.removed}` : "not due"} · ${Math.round((performance.now() - t0) / 1000)} s`,
+    );
+    return;
+  }
+
   if (cmd === "bench") {
     const t = loadTestSet(values.testset ?? join(DATA_DIR, "testset.json"));
     const embedder = await makeEmbedder(values.embedder!);
@@ -193,7 +216,20 @@ async function main() {
           return deepLoader.get();
         }
       : undefined;
-    const indexer = new Indexer({ db, worker, embedder, cfg, log });
+    // The organize job (receipt fields, categories) runs after each indexing pass; its 4B model
+    // loads only when there is work and unloads after ten idle minutes. Off with the hash embedder.
+    const organizerLoader = values.embedder !== "hash" ? new IdleLoader(() => openOrganizer(join(DATA_DIR, "models"))) : null;
+    const afterIndex = organizerLoader
+      ? async (shouldStop: () => Promise<boolean>) => {
+          try {
+            const r = await organize({ db, embedder, model: ORGANIZER_URI, organizer: () => organizerLoader.get(), shouldStop, log });
+            if (r.stopped) log("organize: paused while the GPU is busy");
+          } catch (e) {
+            log(`organize error: ${(e as Error).message}`);
+          }
+        }
+      : undefined;
+    const indexer = new Indexer({ db, worker, embedder, cfg, log, afterIndex });
     const token = writeToken();
     const popup = { roots: cfg.roots, hotkey: cfg.hotkey };
     const { server, port } = await startServer({ db, embedder, token, port: cfg.port, indexer, searchOpts, deep, popup });

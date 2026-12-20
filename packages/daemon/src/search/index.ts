@@ -3,6 +3,8 @@ import { embeddingFingerprint, type DB } from "../db/index.ts";
 import type { Embedder } from "../embed/index.ts";
 import { plan, timeFit, type QueryPlan } from "../planner/index.ts";
 import { matchesPart, nameParts, queryTerms, spellings } from "../shared/text.ts";
+import { categoryMembers } from "../enrich/categories.ts";
+import { recordsByHash, recordWords, type RecordFields } from "../enrich/records.ts";
 import { logQuery, OPENED_WEIGHT, openedFor } from "./feedback.ts";
 
 export const RRF_K = 60;
@@ -38,6 +40,12 @@ export interface Trace {
   plan?: Partial<Record<"time" | "recency" | "type" | "screenshot" | "origin", number>>;
   /** Opened before for this or a similar search. */
   opened?: { rank: number; sim: number; opens: number };
+  /** The name list matched words from the file's receipt fields (type, vendor). */
+  record?: true;
+  /** In a category or cluster whose label matches the query (half weight). */
+  category?: { rank: number; label: string };
+  /** A receipt whose total is an amount the query names. */
+  amount?: true;
 }
 
 /** One file holding a hit's content, with what the popup shows for it. */
@@ -54,6 +62,9 @@ export interface HitFile {
 
 /** Plan boosts, on the same scale as RRF scores (a #1 rank in one list is ~0.066). */
 export const BOOST = { time: 0.04, recency: 0.03, type: 0.015, screenshot: 0.03, origin: 0.015 };
+/** Weight of the category-label list in the fusion (like opens: reorders, never replaces). */
+export const CATEGORY_WEIGHT = 0.5;
+
 /** Recency only reorders candidates scoring at least this share of the top score. */
 const RECENCY_MARGIN = 0.5;
 const SCREENSHOT_NAME = /screen ?shots?|screen ?grab|snip/i;
@@ -68,6 +79,8 @@ export interface SearchHit {
   snippet: string;
   page: number | null;
   trace: Trace;
+  /** Fields of a receipt, invoice, bill or tax slip, when the background job has read them. */
+  record?: RecordFields;
 }
 
 /**
@@ -216,14 +229,19 @@ async function rankGroups(
     const files = db
       .prepare("SELECT id, path, content_hash FROM files WHERE deleted_at IS NULL AND state != 'skipped'")
       .all() as { id: number; path: string; content_hash: string | null }[];
+    const records = recordsByHash(db);
     const w = (t: string) => (totalW > 0 ? weights.get(t)! : 1);
     const denom = totalW > 0 ? totalW : qterms.length;
     const scored = files
       .map((f) => {
         // File name plus its folder's name, so "screenshot of ..." also matches files in Screenshots.
         const parts = nameParts(`${basename(dirname(f.path))} ${basename(f.path)}`);
-        const hit = qterms.filter((t) => matchesPart(t, parts));
-        return { f, matched: hit.length, cover: hit.reduce((a, t) => a + w(t), 0) / denom };
+        // A receipt's type and vendor count as name words (e.g. "receipt", "Northside Hardware").
+        const rec = f.content_hash ? records.get(f.content_hash) : undefined;
+        const recParts = rec ? nameParts(recordWords(rec)) : null;
+        const hit = qterms.filter((t) => matchesPart(t, parts) || (recParts !== null && matchesPart(t, recParts)));
+        const viaRecord = recParts !== null && hit.some((t) => !matchesPart(t, parts));
+        return { f, matched: hit.length, viaRecord, cover: hit.reduce((a, t) => a + w(t), 0) / denom };
       })
       .filter((x) => x.matched > 0 && x.cover >= 0.5)
       .sort((a, b) => b.cover - a.cover || a.f.path.length - b.f.path.length)
@@ -233,14 +251,59 @@ async function rankGroups(
     const seen = new Set<string>();
     let rank = -1;
     let prev = Number.NaN;
-    for (const { f, matched, cover } of scored) {
+    for (const { f, matched, cover, viaRecord } of scored) {
       const key = f.content_hash ?? `f:${f.id}`;
       if (seen.has(key)) continue;
       seen.add(key);
       if (cover !== prev) [rank, prev] = [rank + 1, cover];
       const g = touch(key, null);
       g.trace.filename = { rank: rank + 1, matched };
+      if (viaRecord) g.trace.record = true;
       contribute(g, rank);
+    }
+  }
+
+  // Category list: files in a category or named cluster whose label matches the query words
+  // (weighted like the name list), at half weight. Categories come from the organize job.
+  const cats = categoryMembers(db);
+  const keyOf = db.prepare("SELECT content_hash FROM files WHERE id = ?");
+  const hashOfFile = (id: number) => ((keyOf.get(id) as { content_hash: string | null } | undefined)?.content_hash ?? `f:${id}`) as string;
+  if (qterms.length && cats.length) {
+    const w = (t: string) => (totalW > 0 ? weights.get(t)! : 1);
+    const denom = totalW > 0 ? totalW : qterms.length;
+    const matchedCats = cats
+      .map((c) => {
+        const parts = nameParts(c.label);
+        return { c, cover: qterms.filter((t) => matchesPart(t, parts)).reduce((a, t) => a + w(t), 0) / denom };
+      })
+      .filter((x) => x.cover >= 0.5)
+      .sort((a, b) => b.cover - a.cover);
+    const seen = new Set<string>();
+    let rank = -1;
+    let prev = Number.NaN;
+    for (const { c, cover } of matchedCats) {
+      if (cover !== prev) [rank, prev] = [rank + 1, cover];
+      for (const f of c.files) {
+        const key = hashOfFile(f);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const g = touch(key, null);
+        g.trace.category = { rank: rank + 1, label: c.label };
+        // RRF share only, no top-rank bonus: a category can hold many files, and the bonus would
+        // lift all of them above files that actually match the words.
+        g.score += CATEGORY_WEIGHT / (RRF_K + rank + 1);
+      }
+    }
+  }
+
+  // Amount list: receipts whose total is an amount the query names ("receipt for $54.99").
+  if (qplan.amounts?.length) {
+    const want = new Set(qplan.amounts.map((a) => Math.round(a * 100)));
+    for (const [hash, r] of recordsByHash(db)) {
+      if (r.total === null || !want.has(Math.round(r.total * 100)) || !liveContent.get(hash)) continue;
+      const g = touch(hash, null);
+      g.trace.amount = true;
+      contribute(g, 0);
     }
   }
 
@@ -324,6 +387,7 @@ export async function searchWithMeta(
     ranked = [...head, ...ranked.slice(RERANK_TOP)].sort((a, b) => b.score - a.score);
   }
 
+  const recordOf = db.prepare("SELECT fields_json FROM records WHERE content_hash = ? AND type != 'Other'");
   const cols = "id, path, kind, ext, mtime, size";
   const filesFor = db.prepare(`SELECT ${cols} FROM files WHERE content_hash = ? AND deleted_at IS NULL ORDER BY length(path), path`);
   const fileById = db.prepare(`SELECT ${cols} FROM files WHERE id = ?`);
@@ -339,6 +403,7 @@ export async function searchWithMeta(
       snippet: c ? snippetFor(c.text, q) : "",
       page: c?.page ?? null,
       trace: g.trace,
+      ...recordField(g.key.startsWith("f:") ? undefined : (recordOf.get(g.key) as { fields_json: string } | undefined)),
     };
   });
   return { hits, queryId: first.queryId };
@@ -412,5 +477,14 @@ export function applyPlan(db: DB, p: QueryPlan, groups: Group[]): void {
     if (wantsType && f.kinds.has(p.type)) add(g, "type", BOOST.type);
     if (p.screenshot && f.screenshot) add(g, "screenshot", BOOST.screenshot);
     if (p.origin && f.downloaded) add(g, "origin", BOOST.origin);
+  }
+}
+
+function recordField(row: { fields_json: string } | undefined): { record?: RecordFields } {
+  if (!row) return {};
+  try {
+    return { record: JSON.parse(row.fields_json) as RecordFields };
+  } catch {
+    return {};
   }
 }

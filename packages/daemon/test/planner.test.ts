@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { plan, timeFit } from "../src/planner/index.ts";
+import { amountsIn, plan, timeFit } from "../src/planner/index.ts";
 import { detectOrigin, detectTime, detectType } from "../src/planner/rules.ts";
 
 const now = new Date("2026-11-12T12:00:00");
@@ -71,5 +71,16 @@ describe("query plan", () => {
     expect(timeFit(d("2026-09-15"), w)).toBe(1);
     const before = { ...w, lean: "before" as const };
     expect(timeFit(d("2026-08-20"), before)).toBeGreaterThan(timeFit(d("2026-10-12"), before));
+  });
+});
+
+describe("amounts in a query", () => {
+  it("reads money amounts but not years or plain numbers", () => {
+    expect(amountsIn("receipt for $54.99")).toEqual([54.99]);
+    expect(amountsIn("paid 127.00 at the vet")).toEqual([127]);
+    expect(amountsIn("rent $1,420 a month")).toEqual([1420]);
+    expect(amountsIn("taxes 2023 and 3 receipts")).toEqual([]);
+    expect(plan("receipt for $54.99", now).amounts).toEqual([54.99]);
+    expect(plan("my lease", now).amounts).toBeUndefined();
   });
 });

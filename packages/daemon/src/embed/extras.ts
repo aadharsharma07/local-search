@@ -141,3 +141,52 @@ export function deepSearch(modelsDir: string, idleMs?: number): IdleLoader<{ rer
     };
   }, idleMs);
 }
+
+export const ORGANIZER_URI = "hf:unsloth/Qwen3-4B-Instruct-2507-GGUF/Qwen3-4B-Instruct-2507-Q4_K_M.gguf";
+
+/** What the background organize job asks of the 4B model. */
+export interface Organizer {
+  extractRecord: import("../enrich/records.ts").ExtractRecordFn;
+  nameCluster: (parent: string, samples: { name: string; snippet: string }[]) => Promise<{ label: string; description: string } | null>;
+  model: string;
+}
+
+/**
+ * The 4B instruct model for receipt fields and cluster names. Output is constrained by a JSON
+ * schema grammar, so it can't ramble; anything that still fails to parse counts as "no answer".
+ */
+export async function openOrganizer(modelsDir: string): Promise<Loaded<Organizer>> {
+  const { LlamaChatSession } = await import("node-llama-cpp");
+  const { RECORD_SCHEMA, normalizeRecord, recordPrompt } = await import("../enrich/records.ts");
+  const { CLUSTER_NAME_SCHEMA, clusterPrompt } = await import("../enrich/categories.ts");
+  const model = await loadModel(ORGANIZER_URI, modelsDir);
+  const llama = model.llama;
+  const ctx = await model.createContext({ contextSize: 2048 });
+  const recordGrammar = await llama.createGrammarForJsonSchema(RECORD_SCHEMA as never);
+  const nameGrammar = await llama.createGrammarForJsonSchema(CLUSTER_NAME_SCHEMA as never);
+  const ask = async (prompt: string, grammar: typeof recordGrammar, maxTokens: number): Promise<unknown> => {
+    const session = new LlamaChatSession({ contextSequence: ctx.getSequence() });
+    try {
+      const out = await session.prompt(prompt, { grammar, maxTokens, temperature: 0 });
+      return grammar.parse(out);
+    } catch {
+      return null;
+    } finally {
+      session.dispose({ disposeSequence: true });
+    }
+  };
+  return {
+    value: {
+      model: ORGANIZER_URI,
+      extractRecord: async (text) => normalizeRecord(await ask(recordPrompt(text), recordGrammar, 120), text),
+      nameCluster: async (parent, samples) => {
+        const r = (await ask(clusterPrompt(parent, samples), nameGrammar as typeof recordGrammar, 60)) as { label?: unknown; description?: unknown } | null;
+        return r && typeof r.label === "string" ? { label: r.label, description: typeof r.description === "string" ? r.description : "" } : null;
+      },
+    },
+    dispose: async () => {
+      await ctx.dispose();
+      await model.dispose();
+    },
+  };
+}

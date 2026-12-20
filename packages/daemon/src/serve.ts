@@ -51,6 +51,11 @@ export interface IndexerOptions {
   gpuBusyPercent?: number;
   gpuCheckMs?: number;
   rescanMs?: number;
+  /**
+   * Runs after each indexing pass (the organize job: receipt fields, categories). Gets a check that
+   * says to stop, true while the GPU is busy.
+   */
+  afterIndex?: (shouldStop: () => Promise<boolean>) => Promise<void>;
   /** For tests: replaces the GPU probe. */
   gpu?: () => Promise<number>;
 }
@@ -132,6 +137,10 @@ export class Indexer {
           const done = r.indexed + r.linked + r.failed;
           if (done) log(`indexed ${r.indexed} · linked ${r.linked} · failed ${r.failed}`);
           if (done < 10) break;
+        }
+        if (this.o.afterIndex) {
+          this.state = "indexing";
+          await this.o.afterIndex(() => this.gpuBusy());
         }
       } while (this.again);
     } catch (e) {

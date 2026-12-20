@@ -19,12 +19,27 @@ export interface QueryPlan {
   screenshot: boolean;
   /** Says the file came from somewhere (downloaded, emailed, sent). */
   origin: boolean;
+  /** Money amounts the query names ("$54.99", "127.00"), matched against receipt totals. */
+  amounts?: number[];
 }
 
 const NEWEST = /\b(latest|newest|most recent|recent|most up[- ]?to[- ]?date|up[- ]?to[- ]?date|uptodate|current|final|last version|updated)\b/i;
 const OLDEST = /\b(oldest|original|first version|older|old|previous|earlier version|outdated)\b/i;
 const SCREENSHOT = /\b(screen ?shots?|screen ?grabs?|screen ?caps?)\b/i;
 const DAY = 86_400_000;
+/** "$54.99", "54.99", "$1,420" or "$127": a currency sign, or exactly two decimals. */
+const AMOUNT = /(?:[$€£]\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?|\b(\d+)\.(\d{2})\b)/g;
+
+/** Money amounts in a query. */
+export function amountsIn(q: string): number[] {
+  const out: number[] = [];
+  for (const m of q.matchAll(AMOUNT)) {
+    const whole = (m[1] ?? m[3] ?? "").replace(/,/g, "");
+    const cents = m[2] ?? m[4] ?? "00";
+    if (whole) out.push(Number(`${whole}.${cents}`));
+  }
+  return [...new Set(out)];
+}
 
 const SEASONS: Record<string, [number, number]> = {
   spring: [2, 4],
@@ -107,6 +122,7 @@ export function plan(q: string, now = new Date()): QueryPlan {
     type: t === "code" ? "unspecified" : (t as QueryPlan["type"]),
     screenshot: SCREENSHOT.test(q),
     origin: detectOrigin(q.replace(SCREENSHOT, " ")),
+    ...(amountsIn(q).length ? { amounts: amountsIn(q) } : {}),
   };
 }
 
