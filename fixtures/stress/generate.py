@@ -219,6 +219,53 @@ def main() -> None:
             f.write("[ZoneTransfer]\nZoneId=3\nHostUrl=https://bank.example.com/statements/may.pdf\n")
     q("bank statement I downloaded in may", stmt)
 
+    # Receipts, bills and category-only documents: the words a search uses (gym, vet, medical,
+    # groceries, travel, work, school) are not in the files, so plain keyword matching can't find
+    # them. Receipt fields and the category tree are measured on these.
+    rc = D / "Receipts"
+    hardware = rc / "receipt-0311.pdf"
+    pdf(hardware, ["NORTHSIDE HARDWARE", "2026-03-11  14:02", "Cordless drill 18V        129.00", "Drill bits set             24.50",
+                   "Subtotal 153.50   HST 19.96", "TOTAL  $173.46   VISA ****4417"], "2026-03-11")
+    gym = rc / "scan_0301.png"
+    png(gym, text_image(["MAPLE LEAF FITNESS CLUB", "Monthly dues - March 2026", "Member #20817", "Amount charged: $54.99"],
+                        scan=True), "2026-03-01")
+    vet = rc / "invoice-88341.pdf"
+    pdf(vet, ["CEDAR LANE ANIMAL CLINIC", "Patient: Miso (feline, 4 yrs)", "Annual exam            85.00",
+              "Rabies booster          42.00", "Total due: $127.00", "Date: 2026-05-19"], "2026-05-19")
+    pharmacy = rc / "receipt-0604.pdf"
+    pdf(pharmacy, ["RIVERBEND PHARMACY", "Rx 448812  Amoxicillin 500mg x 21", "Dispensing fee 11.99", "Total $27.45",
+                   "2026-06-04"], "2026-06-04")
+    grocery = rc / "IMG_0417_receipt.jpg"
+    photo(grocery, (245, 245, 240), "2026-04-17", size=(500, 700))
+    img = text_image(["LAKESHORE MARKET", "2026-04-17", "Apples 1.2kg 4.31", "Oat milk 2x 7.98", "Bread 3.49",
+                      "Eggs dozen 5.29", "TOTAL 21.07"], size=(700, 900), scan=True)
+    img.save(grocery)
+    set_mtime(grocery, "2026-04-17")
+    labs = D / "Health" / "results_2026-02.pdf"
+    pdf(labs, ["Riverside Diagnostics", "Patient: S. Rivera", "Hemoglobin 142 g/L (ref 135-175)",
+               "LDL cholesterol 2.9 mmol/L", "Fasting glucose 5.1 mmol/L", "Reported 2026-02-22"], "2026-02-23")
+    hotel = D / "Trips" / "confirmation-55120.pdf"
+    pdf(hotel, ["Harbourview Inn, Halifax", "Reservation 55120", "Check-in 2026-08-14, check-out 2026-08-17",
+                "Queen room, 3 nights, CAD 612.00"], "2026-07-02")
+    nda = D / "Contracts" / "mutual-nda-signed.pdf"
+    pdf(nda, ["MUTUAL NON-DISCLOSURE AGREEMENT", "Between Sam Rivera and Bluewater Analytics Inc.",
+              "Confidential information shall not be disclosed for two (2) years."], "2026-01-28")
+    syllabus = D / "Courses" / "STAT231-outline.docx"
+    docx_file(syllabus, ["STAT 231 - Statistics", "Course outline, Winter 2026", "Midterm: February 26",
+                         "Final project due April 10"], [], "2026-01-06")
+    q("how much did I pay at the hardware store", hardware)
+    q("gym membership receipt", gym, needs="ocr")
+    q("vet bill for the cat", vet)
+    q("pharmacy receipt", pharmacy)
+    q("what did I spend on groceries in april", grocery, needs="ocr")
+    q("receipt for $54.99", gym, needs="ocr")
+    q("my medical test results", labs)
+    q("hotel booking for my trip", hotel)
+    q("the confidentiality agreement for work", nda)
+    q("my stats course outline", syllabus)
+    q("drill I bought in march", hardware)
+    q("receipts from june 2026", pharmacy)
+
     # Folders that must be skipped, with decoy words that would otherwise match the searches above.
     write_text(DT / "SomeTool" / "package.json", '{"name": "some-tool"}\n', "2026-05-01")
     write_text(DT / "SomeTool" / "README.md", "Fernwood Coffee logo export script and tofino sunset demo.\n", "2026-05-01")
@@ -254,7 +301,8 @@ def main() -> None:
         "queries": queries,
     }, indent=2), encoding="utf-8")
     n = sum(1 for p in files.rglob("*") if p.is_file())
-    print(f"{n} files, {len(queries)} searches ({sum(1 for x in queries if x['expected'][0].startswith('files' + os.sep + 'Pictures') or 'Pictures' in x['expected'][0])} for images) -> {out}")
+    images = sum(1 for x in queries if Path(x["expected"][0]).suffix.lower() in {".png", ".jpg", ".jpeg"})
+    print(f"{n} files, {len(queries)} searches ({images} for images) -> {out}")
 
 
 if __name__ == "__main__":
