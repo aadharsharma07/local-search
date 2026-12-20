@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import { bench, writeBench } from "./bench.ts";
+import { bench, compareDeep, writeBench } from "./bench.ts";
 import { CONFIG_PATH, DATA_DIR, defaultPython, loadDaemonConfig, REPO_ROOT, type DaemonConfig } from "./config.ts";
 import { appendTests, suggestTests, why } from "./diagnose.ts";
 import { deepSearch, loadExpander, loadReranker } from "./embed/extras.ts";
@@ -24,7 +24,7 @@ Usage:
   lsd search "<query>" [-n 10] [--explain]          Hybrid keyword + vector + filename search
   lsd status                                         File counts by state
   lsd serve                                          Long-running: localhost API + background indexing
-  lsd bench [--testset <file>] [--out <dir>] [--with-feedback]
+  lsd bench [--testset <file>] [--out <dir>] [--with-feedback] [--deep]
                                                      Score the index against the test set
   lsd why "<query>" <path>                           Why a file did or didn't come back (terminal only)
   lsd testset suggest [--testset <file>]             Turn searches you opened results for into test entries
@@ -69,6 +69,7 @@ async function main() {
       out: { type: "string" },
       ocr: { type: "string", default: "auto" },
       "with-feedback": { type: "boolean", default: false },
+      deep: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -157,10 +158,22 @@ async function main() {
   if (cmd === "bench") {
     const t = loadTestSet(values.testset ?? join(DATA_DIR, "testset.json"));
     const embedder = await makeEmbedder(values.embedder!);
-    const r = await bench(db, embedder, t, { withFeedback: values["with-feedback"] });
+    let r = await bench(db, embedder, t, { withFeedback: values["with-feedback"] });
+    if (values.deep) {
+      // Search harder on every search, compared with the plain run above on the same index.
+      const loader = deepSearch(join(DATA_DIR, "models"));
+      const t0 = performance.now();
+      const extra = { ...(await loader.get()), forceExpand: true };
+      const loadMs = performance.now() - t0;
+      const plain = r;
+      r = compareDeep(await bench(db, embedder, t, { withFeedback: values["with-feedback"], deep: { extra, loadMs } }), plain);
+      await loader.close();
+      console.log(`plain: recall@5 ${Math.round(plain.recallAt5 * 1000) / 10}% · MRR ${plain.mrr} · p50 ${plain.latencyMs.p50} ms`);
+    }
     await embedder.close();
     const dir = writeBench(r, values.out ?? join(REPO_ROOT, "reports"));
-    console.log(`recall@5 ${Math.round(r.recallAt5 * 1000) / 10}% · MRR ${r.mrr} · ${r.queries.inScope}/${r.queries.total} queries in scope · p50 ${r.latencyMs.p50} ms`);
+    console.log(`${r.deep ? "deep:  " : ""}recall@5 ${Math.round(r.recallAt5 * 1000) / 10}% · MRR ${r.mrr} · ${r.queries.inScope}/${r.queries.total} queries in scope · p50 ${r.latencyMs.p50} ms`);
+    if (r.versusPlain) console.log(`ranks vs plain: better ${r.versusPlain.better} · worse ${r.versusPlain.worse} · same ${r.versusPlain.same}`);
     console.error(`Report: ${dir}`);
     return;
   }

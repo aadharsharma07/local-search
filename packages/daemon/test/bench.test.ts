@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { bench } from "../src/bench.ts";
+import { bench, compareDeep } from "../src/bench.ts";
 import { ensureVectorTable, openDb } from "../src/db/index.ts";
 import { HashEmbedder } from "../src/embed/index.ts";
 import { loadTestSet } from "../src/shared/testset.ts";
@@ -53,5 +53,19 @@ describe("bench", () => {
     // Searches made from opens are scored apart from hand-written ones.
     expect(r.bySource).toEqual({ written: { n: 2, recallAt5: 1, mrr: 1 }, opened: { n: 1, recallAt5: 1, mrr: 1 } });
     expect(r.perQuery.map((p) => p.from)).toEqual([undefined, "opened", undefined]);
+  });
+});
+
+describe("bench --deep comparison", () => {
+  it("counts searches ranked better, worse and the same as the plain run", () => {
+    const base = {
+      createdAt: "", machine: { platform: "", release: "", arch: "", cpu: "" }, embedder: "", withFeedback: false,
+      index: { states: {}, chunks: 0, feedback: 0 }, queries: { total: 4, inScope: 4, outOfScope: 0 },
+      bySource: { written: { n: 4, recallAt5: 1, mrr: 1 }, opened: { n: 0, recallAt5: NaN, mrr: NaN } },
+      latencyMs: { p50: 10, p95: 20, max: 20 },
+    };
+    const plain = { ...base, recallAt5: 0.75, mrr: 0.5, perQuery: [1, 3, null, 2].map((h) => ({ hitAt: h, ms: 1 })) };
+    const deep = { ...base, recallAt5: 1, mrr: 0.7, deep: { loadMs: 9000 }, perQuery: [1, 1, 4, 5].map((h) => ({ hitAt: h, ms: 1 })) };
+    expect(compareDeep(deep, plain).versusPlain).toEqual({ recallAt5: 0.75, mrr: 0.5, p50: 10, better: 2, worse: 1, same: 1 });
   });
 });
