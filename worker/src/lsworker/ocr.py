@@ -10,6 +10,7 @@ Spike S5 decides which engine is the default on the PC.
 
 from __future__ import annotations
 
+import re
 import shutil
 import sys
 from functools import lru_cache
@@ -18,6 +19,16 @@ from typing import Callable
 from PIL import Image
 
 OcrFn = Callable[[Image.Image], str]
+
+# Below this many real words an upright Windows OCR pass counts as "found nothing" and the image
+# is retried turned 90 and 270 degrees. (Sideways text comes back as noise like "o 0 O", so
+# characters are the wrong measure.)
+MIN_UPRIGHT_WORDS = 3
+
+
+def real_words(text: str) -> int:
+    """Tokens of 3+ letters or digits: what OCR noise mostly lacks."""
+    return sum(1 for w in re.findall(r"\w+", text) if len(w) >= 3)
 
 
 def _windows() -> OcrFn | None:
@@ -55,7 +66,21 @@ def _windows() -> OcrFn | None:
 
         return asyncio.run(recognize())
 
-    return run
+    def run_any_orientation(img: Image.Image) -> str:
+        # Windows OCR reads nothing from text turned 90 degrees (e.g. a card photographed
+        # sideways, with no EXIF orientation to fix it). When it finds almost nothing, retry
+        # turned both ways and keep the longest result. Costs time only for near-empty images.
+        text = run(img)
+        best = real_words(text)
+        if best >= MIN_UPRIGHT_WORDS:
+            return text
+        for angle in (90, 270):
+            turned = run(img.rotate(angle, expand=True))
+            if real_words(turned) > best:
+                text, best = turned, real_words(turned)
+        return text
+
+    return run_any_orientation
 
 
 def _rapidocr() -> OcrFn | None:

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import ocr
 
-EXTRACTOR_VERSION = "0.2.0"  # 0.2.0: image metadata page + content_date
+EXTRACTOR_VERSION = "0.3.0"  # 0.2.0: image metadata page + content_date; 0.3.0: Windows OCR retries sideways text
 MIN_PAGE_CHARS = 20  # below this a PDF page is treated as scanned and OCR'd
 OCR_DPI = 200
 

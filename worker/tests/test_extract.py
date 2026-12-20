@@ -162,6 +162,28 @@ def test_windows_ocr_engine():
     assert "Vancouver" in r.text
 
 
+def test_real_words_ignores_ocr_noise():
+    assert ocr.real_words("o\n0\nO\n-n\n-4\no") == 0
+    assert ocr.real_words("Booking confirmed, Flight 812") == 4
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+@pytest.mark.parametrize("angle", [90, 270])
+def test_windows_ocr_reads_sideways_text(tmp_path, angle):
+    # A card photographed sideways (no EXIF orientation): Windows OCR finds nothing upright, so
+    # the engine retries turned both ways.
+    if "windows" not in ocr.available_engines():
+        pytest.skip("Windows OCR unavailable (no OCR language pack on this machine)")
+    from PIL import Image
+
+    upright = Image.open(CORPUS / "Pictures/Screenshots/Screenshot 2025-05-11 213344.png").convert("RGB")
+    path = tmp_path / "sideways.jpg"
+    upright.rotate(angle, expand=True).save(path)
+    r = extract(path, "windows")
+    assert r.ok, r.error
+    assert "Vancouver" in r.text
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 def test_cloud_attrs_on_normal_files():
     from lsworker.server import cloud_attrs
