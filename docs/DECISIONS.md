@@ -164,3 +164,15 @@ the popup, but nothing yet shows they improve search.
    (typed "Other"). Harmless for search, but each costs one model call.
 3. **Show record fields in the popup** (vendor, date, total), which is where they pay off today.
 
+## Generated test searches
+
+`lsd testset generate` grows the test set with searches written by the local 4B model. Asked to be
+vague, the model copies the file's words instead, so it works in two steps: describe the file, and
+if that copies its name or opening words, rewrite without exactly those words; an echo check drops
+whatever still copies. On the generated stress set these searches came out much harder than the
+ones written alongside the files (lower recall and roughly half the MRR), so the check works.
+
+They are kept apart (`from: "generated"`, their own bench line) and never count toward the quality
+bar: a set written by the same kind of model that searches can't prove the search works for a
+person. The quality bar stays on hand-written searches and searches made from real opens.
+

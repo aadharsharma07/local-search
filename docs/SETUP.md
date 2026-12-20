@@ -102,6 +102,13 @@ housing, work, school, travel, code, art, recipes, health, personal.
 `pnpm lsd testset suggest` turns results you opened from the popup into entries (asks for each);
 they are marked as made from opens and reported apart from hand-written ones.
 
+`pnpm lsd testset generate [-n 20] [--review]` has the local 4B model write searches for sampled
+files, the way a person would half-remember them (searches that copy the file's name or opening
+words are rewritten or dropped). They are marked as generated and get their own line in the bench:
+useful for coverage and catching regressions, but they grade the system with its own kind of model,
+so the quality bar is judged on hand-written searches and searches made from opens only. With
+`--review`, rewriting a search in your own words makes it a hand-written entry.
+
 ## 5. Measure
 
 ```powershell
