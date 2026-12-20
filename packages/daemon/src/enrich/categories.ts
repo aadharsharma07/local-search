@@ -118,7 +118,7 @@ export const MIN_PLACE_SCORE = 0.25;
 export const MIN_PLACE_WORDS = 12;
 
 /** The image-metadata page the worker appends ("JPEG photo image. 640x480 pixels, …"), if last. */
-const META_TAIL = /(?:^|\n\n)[A-Za-z]+(?: photo)? image(?: scan)?\. \d+x\d+ pixels[^]*$/;
+export const META_TAIL = /(?:^|\n\n)[A-Za-z]+(?: photo)? image(?: scan)?\. \d+x\d+ pixels[^]*$/;
 
 /** Words of real content: the text without the image-metadata page. */
 export function contentWords(text: string): number {

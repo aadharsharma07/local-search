@@ -51,7 +51,11 @@ describe("bench", () => {
     expect(JSON.stringify(r)).not.toContain("banana");
     expect(r.embedder).toBe("hash-v1");
     // Searches made from opens are scored apart from hand-written ones.
-    expect(r.bySource).toEqual({ written: { n: 2, recallAt5: 1, mrr: 1 }, opened: { n: 1, recallAt5: 1, mrr: 1 } });
+    expect(r.bySource).toEqual({
+      written: { n: 2, recallAt5: 1, mrr: 1 },
+      opened: { n: 1, recallAt5: 1, mrr: 1 },
+      generated: { n: 0, recallAt5: NaN, mrr: NaN },
+    });
     expect(r.perQuery.map((p) => p.from)).toEqual([undefined, "opened", undefined]);
   });
 });
@@ -61,7 +65,7 @@ describe("bench --deep comparison", () => {
     const base = {
       createdAt: "", machine: { platform: "", release: "", arch: "", cpu: "" }, embedder: "", withFeedback: false,
       index: { states: {}, chunks: 0, feedback: 0 }, queries: { total: 4, inScope: 4, outOfScope: 0 },
-      bySource: { written: { n: 4, recallAt5: 1, mrr: 1 }, opened: { n: 0, recallAt5: NaN, mrr: NaN } },
+      bySource: { written: { n: 4, recallAt5: 1, mrr: 1 }, opened: { n: 0, recallAt5: NaN, mrr: NaN }, generated: { n: 0, recallAt5: NaN, mrr: NaN } },
       latencyMs: { p50: 10, p95: 20, max: 20 },
     };
     const plain = { ...base, recallAt5: 0.75, mrr: 0.5, perQuery: [1, 3, null, 2].map((h) => ({ hitAt: h, ms: 1 })) };

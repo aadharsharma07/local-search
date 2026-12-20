@@ -16,8 +16,10 @@ export interface TestQuery {
    * "opened": added by `lsd testset suggest` from a file opened in the popup. Bench reports these
    * apart from hand-written searches: with --with-feedback they are boosted by the very open
    * they came from, so they can't show what learning adds.
+   * "generated": written by a local LLM (`lsd testset generate`). Bench reports these apart too:
+   * they grade the system with its own kind of model, so they never count toward the quality bar.
    */
-  from?: "opened";
+  from?: "opened" | "generated";
   /** Optional hand labels so S4/S4b can score facet routing on real queries. */
   facets?: FacetLabels;
 }

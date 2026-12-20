@@ -37,6 +37,7 @@ const stubOrganizer = (calls: string[]): Organizer => ({
     calls.push(`name:${parent}`);
     return { label: `${parent} group ${calls.length}`, description: "" };
   },
+  writeQuery: async () => null,
 });
 
 describe("receipt fields", () => {

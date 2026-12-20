@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { bench, compareDeep, writeBench } from "./bench.ts";
 import { CONFIG_PATH, DATA_DIR, defaultPython, loadDaemonConfig, REPO_ROOT, type DaemonConfig } from "./config.ts";
 import { appendTests, suggestTests, why } from "./diagnose.ts";
+import { generateTests, sampleForGeneration } from "./testgen.ts";
 import { deepSearch, IdleLoader, loadExpander, loadReranker, openOrganizer, ORGANIZER_URI } from "./embed/extras.ts";
 import { organize } from "./enrich/organize.ts";
 import { installStartup, removeStartup } from "./startup.ts";
@@ -30,6 +31,7 @@ Usage:
                                                      Score the index against the test set
   lsd why "<query>" <path>                           Why a file did or didn't come back (terminal only)
   lsd testset suggest [--testset <file>]             Turn searches you opened results for into test entries
+  lsd testset generate [-n 20] [--review]            A local LLM writes test searches (kept apart from hand-written ones)
   lsd startup install|remove                         Start lsd serve hidden at Windows logon
 
 Options:
@@ -65,7 +67,7 @@ async function main() {
       roots: { type: "string" },
       exclude: { type: "string" },
       embedder: { type: "string", default: "gemma" },
-      n: { type: "string", short: "n", default: "10" },
+      n: { type: "string", short: "n" },
       explain: { type: "boolean", default: false },
       testset: { type: "string" },
       out: { type: "string" },
@@ -73,6 +75,7 @@ async function main() {
       "with-feedback": { type: "boolean", default: false },
       deep: { type: "boolean", default: false },
       clusters: { type: "boolean", default: false },
+      review: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -104,6 +107,45 @@ async function main() {
       console.log(r.position ? `Ranked #${r.position} (score ${r.score}, top ${r.topScore})` : "Not retrieved by any list in the top 200.");
       if (r.trace) console.log(`Lists: ${JSON.stringify(r.trace)}`);
     }
+    return;
+  }
+
+  if (cmd === "testset" && rest[0] === "generate") {
+    const file = values.testset ?? join(DATA_DIR, "testset.json");
+    const existing = existsSync(file) ? loadTestSet(file).queries : [];
+    const want = Math.max(1, Math.min(200, Number(values.n ?? 20) || 20));
+    const candidates = sampleForGeneration(db, { n: want, exclude: new Set(existing.flatMap((q) => q.expected)) });
+    if (!candidates.length) return console.log("No files with enough readable content to write searches for.");
+    console.error(`Writing searches for ${candidates.length} files with the local 4B model (loads once)...`);
+    const loader = new IdleLoader(() => openOrganizer(join(DATA_DIR, "models")));
+    const org = await loader.get();
+    const made = await generateTests(candidates, org.writeQuery, {
+      onProgress: (d, k) => process.stderr.write(`\r  ${d}/${candidates.length} files · ${k} searches kept`),
+    });
+    process.stderr.write("\n");
+    await loader.close();
+    if (!existsSync(file)) writeFileSync(file, JSON.stringify({ queries: [] }, null, 2));
+    let add: { q: string; path: string; from: "generated" | null }[] = made.map((m) => ({ ...m, from: "generated" }));
+    if (values.review) {
+      // Keep, rewrite in your own words (then it counts as hand-written), or skip each one.
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      add = [];
+      try {
+        for (const m of made) {
+          const a = (await rl.question(`"${m.q}" → ${m.path}\n  [k]eep / [e]dit / [s]kip / [q]uit: `)).trim().toLowerCase();
+          if (a === "q") break;
+          if (a === "k") add.push({ ...m, from: "generated" });
+          if (a === "e") {
+            const own = (await rl.question("  your search: ")).trim();
+            if (own) add.push({ q: own, path: m.path, from: null });
+          }
+        }
+      } finally {
+        rl.close();
+      }
+    }
+    const handWritten = add.filter((a) => a.from === null).length;
+    console.log(`Added ${appendTests(file, add)} to ${file} (${add.length - handWritten} generated, ${handWritten} rewritten by hand).`);
     return;
   }
 
@@ -257,7 +299,7 @@ async function main() {
     const embedder = await makeEmbedder(values.embedder!);
     const extras = await loadExtras(loadDaemonConfig());
     const t0 = performance.now();
-    const hits = await search(db, embedder, q, { limit: Number(values.n), ...extras });
+    const hits = await search(db, embedder, q, { limit: Number(values.n ?? 10), ...extras });
     const ms = Math.round(performance.now() - t0);
     hits.forEach((h, i) => {
       const dup = h.paths.length > 1 ? ` (+${h.paths.length - 1} duplicate${h.paths.length > 2 ? "s" : ""})` : "";

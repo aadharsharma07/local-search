@@ -87,9 +87,13 @@ export function suggestTests(db: DB, existing: { q: string; expected: string[] }
  * Append accepted suggestions to a test set file (absolute paths), keeping everything else. They are
  * marked `from: "opened"` so bench can keep them apart from hand-written searches.
  */
-export function appendTests(file: string, add: { q: string; path: string }[]): number {
+export function appendTests(
+  file: string,
+  add: { q: string; path: string; from?: "opened" | "generated" | null }[],
+): number {
   const raw = JSON.parse(readFileSync(file, "utf8")) as { queries: { q: string; expected: string[]; from?: string }[] };
-  for (const a of add) raw.queries.push({ q: a.q, expected: [a.path], from: "opened" });
+  // from: "opened" by default (testset suggest); null means written (or rewritten) by hand.
+  for (const a of add) raw.queries.push({ q: a.q, expected: [a.path], ...(a.from === null ? {} : { from: a.from ?? "opened" }) });
   writeFileSync(file, JSON.stringify(raw, null, 2) + "\n");
   return add.length;
 }

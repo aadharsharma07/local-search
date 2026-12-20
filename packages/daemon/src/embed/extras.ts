@@ -148,6 +148,8 @@ export const ORGANIZER_URI = "hf:unsloth/Qwen3-4B-Instruct-2507-GGUF/Qwen3-4B-In
 export interface Organizer {
   extractRecord: import("../enrich/records.ts").ExtractRecordFn;
   nameCluster: (parent: string, samples: { name: string; snippet: string }[]) => Promise<{ label: string; description: string } | null>;
+  /** One test search for a prompt (lsd testset generate); later attempts sample more freely. */
+  writeQuery: import("../testgen.ts").WriteQueryFn;
   model: string;
 }
 
@@ -164,10 +166,12 @@ export async function openOrganizer(modelsDir: string): Promise<Loaded<Organizer
   const ctx = await model.createContext({ contextSize: 2048 });
   const recordGrammar = await llama.createGrammarForJsonSchema(RECORD_SCHEMA as never);
   const nameGrammar = await llama.createGrammarForJsonSchema(CLUSTER_NAME_SCHEMA as never);
-  const ask = async (prompt: string, grammar: typeof recordGrammar, maxTokens: number): Promise<unknown> => {
+  const { QUERY_SCHEMA } = await import("../testgen.ts");
+  const queryGrammar = await llama.createGrammarForJsonSchema(QUERY_SCHEMA as never);
+  const ask = async (prompt: string, grammar: typeof recordGrammar, maxTokens: number, temperature = 0, seed?: number): Promise<unknown> => {
     const session = new LlamaChatSession({ contextSequence: ctx.getSequence() });
     try {
-      const out = await session.prompt(prompt, { grammar, maxTokens, temperature: 0 });
+      const out = await session.prompt(prompt, { grammar, maxTokens, temperature, ...(seed !== undefined ? { seed } : {}) });
       return grammar.parse(out);
     } catch {
       return null;
@@ -182,6 +186,10 @@ export async function openOrganizer(modelsDir: string): Promise<Loaded<Organizer
       nameCluster: async (parent, samples) => {
         const r = (await ask(clusterPrompt(parent, samples), nameGrammar as typeof recordGrammar, 60)) as { label?: unknown; description?: unknown } | null;
         return r && typeof r.label === "string" ? { label: r.label, description: typeof r.description === "string" ? r.description : "" } : null;
+      },
+      writeQuery: async (prompt, attempt) => {
+        const r = (await ask(prompt, queryGrammar as typeof recordGrammar, 40, attempt === 0 ? 0.3 : 0.8, 1000 + attempt)) as { query?: unknown } | null;
+        return r && typeof r.query === "string" ? r.query : null;
       },
     },
     dispose: async () => {
