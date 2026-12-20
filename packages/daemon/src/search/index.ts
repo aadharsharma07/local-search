@@ -2,7 +2,7 @@ import { basename, dirname } from "node:path";
 import { embeddingFingerprint, type DB } from "../db/index.ts";
 import type { Embedder } from "../embed/index.ts";
 import { plan, timeFit, type QueryPlan } from "../planner/index.ts";
-import { matchesPart, nameParts, queryTerms } from "../shared/text.ts";
+import { matchesPart, nameParts, queryTerms, spellings } from "../shared/text.ts";
 import { logQuery, OPENED_WEIGHT, openedFor } from "./feedback.ts";
 
 export const RRF_K = 60;
@@ -70,9 +70,12 @@ export interface SearchHit {
   trace: Trace;
 }
 
-/** FTS5 query: terms OR-ed, prefix-matched when 3+ characters, so partial matches still rank. */
+/**
+ * FTS5 query: terms in every spelling (centre/center), OR-ed, prefix-matched when 3+ characters,
+ * so partial matches still rank.
+ */
 export function ftsQuery(terms: string[]): string | null {
-  const t = terms.map((x) => x.replace(/"/g, "")).filter(Boolean);
+  const t = [...new Set(terms.flatMap(spellings))].map((x) => x.replace(/"/g, "")).filter(Boolean);
   return t.length ? t.map((x) => (x.length >= 3 ? `"${x}"*` : `"${x}"`)).join(" OR ") : null;
 }
 

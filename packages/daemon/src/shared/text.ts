@@ -52,10 +52,47 @@ export function queryTerms(q: string): string[] {
   return kept.length ? kept : all.filter((t) => t.length > 0);
 }
 
-/** Does a stemmed query term match a set of name parts? Exact, or prefix for longer terms. */
+/**
+ * British/Canadian and American spellings of the same word, as an explicit list (suffix rules
+ * would also turn "rise" into "rize"). Stems, so plurals of both spellings are covered.
+ */
+const SPELLING_PAIRS: [string, string][] = (
+  "licence license|defence defense|offence offense|pretence pretense|practise practice|" +
+  "centre center|theatre theater|metre meter|litre liter|fibre fiber|calibre caliber|" +
+  "colour color|favour favor|favourite favorite|honour honor|labour labor|neighbour neighbor|" +
+  "behaviour behavior|harbour harbor|humour humor|rumour rumor|flavour flavor|savour savor|" +
+  "organise organize|organisation organization|realise realize|recognise recognize|apologise apologize|" +
+  "authorise authorize|authorisation authorization|categorise categorize|summarise summarize|" +
+  "analyse analyze|paralyse paralyze|catalogue catalog|dialogue dialog|programme program|" +
+  "cheque check|grey gray|tyre tire|jewellery jewelry|pyjama pajama|cosy cozy|plough plow|" +
+  "cancelled canceled|cancelling canceling|travelled traveled|travelling traveling|traveller traveler|" +
+  "labelled labeled|modelling modeling|enrolment enrollment|fulfil fulfill|instalment installment|" +
+  "judgement judgment|ageing aging|aluminium aluminum|mum mom|draught draft|manoeuvre maneuver|" +
+  "paediatric pediatric|anaesthetic anesthetic|oestrogen estrogen|haemoglobin hemoglobin|" +
+  "orthopaedic orthopedic|cheques checks|storey story"
+)
+  .split("|")
+  .map((p) => p.split(" ") as [string, string]);
+
+const VARIANTS = new Map<string, string[]>();
+for (const [a, b] of SPELLING_PAIRS) {
+  const [sa, sb] = [stem(a), stem(b)];
+  if (sa === sb) continue;
+  VARIANTS.set(sa, [...(VARIANTS.get(sa) ?? []), sb]);
+  VARIANTS.set(sb, [...(VARIANTS.get(sb) ?? []), sa]);
+}
+
+/** A stemmed term and its other spellings (just the term when it has none). */
+export function spellings(term: string): string[] {
+  return [term, ...(VARIANTS.get(term) ?? [])];
+}
+
+/** Does a stemmed query term match a set of name parts? Exact, or prefix for longer terms, in any spelling. */
 export function matchesPart(term: string, parts: Set<string>): boolean {
-  if (parts.has(term)) return true;
-  if (term.length < 4) return false;
-  for (const p of parts) if (p.startsWith(term)) return true;
+  for (const t of spellings(term)) {
+    if (parts.has(t)) return true;
+    if (t.length < 4) continue;
+    for (const p of parts) if (p.startsWith(t)) return true;
+  }
   return false;
 }

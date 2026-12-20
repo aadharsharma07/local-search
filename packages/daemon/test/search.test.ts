@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { openDb } from "../src/db/index.ts";
 import { extractorTag, requeueOutdated } from "../src/ingest/index.ts";
 import { search, termWeights } from "../src/search/index.ts";
-import { matchesPart, nameParts, queryTerms, stem } from "../src/shared/text.ts";
+import { matchesPart, nameParts, queryTerms, spellings, stem } from "../src/shared/text.ts";
 
 type DB = ReturnType<typeof openDb>;
 
@@ -123,5 +123,24 @@ describe("query plan in ranking", () => {
     const hits = await search(build(), null, "resume from april 2026 or a little earlier", { now });
     expect(hits[0]!.paths[0]).toBe("/d/Jane_Resume_bank.pdf"); // 10 days before April
     expect(hits[0]!.trace.plan?.time).toBeGreaterThan(0);
+  });
+});
+
+describe("spelling variants", () => {
+  it("knows both spellings, stemmed, and nothing for ordinary words", () => {
+    expect(spellings("centre")).toEqual(["centre", "center"]);
+    expect(spellings("color")).toEqual(["color", "colour"]);
+    expect(spellings("cheque")).toContain("check");
+    expect(spellings("rise")).toEqual(["rise"]);
+  });
+
+  it("matches file names and text written in the other spelling", async () => {
+    expect(matchesPart("colour", nameParts("paint_color_swatches.png"))).toBe(true);
+    const db = openDb(":memory:");
+    seed(db, "/d/scan-01.pdf", "Theatre programme, autumn season");
+    seed(db, "/d/notes.pdf", "Shopping list and other notes");
+    const hits = await search(db, null, "theater program");
+    expect(hits[0]!.paths[0]).toBe("/d/scan-01.pdf");
+    expect(hits[0]!.trace.keyword?.rank).toBe(1);
   });
 });
