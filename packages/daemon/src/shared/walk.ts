@@ -99,7 +99,9 @@ export function* walk(
         continue;
       }
       if (st.isDirectory()) {
-        if (exclude.has(name.toLowerCase()) || name.startsWith("~$")) stats.excludedDirs++;
+        // Hidden dot-folders (.git, .claude, .vscode, .cache, ...) hold tool settings and caches,
+        // never files a person searches for.
+        if (exclude.has(name.toLowerCase()) || name.startsWith("~$") || name.startsWith(".")) stats.excludedDirs++;
         else stack.push([full, depth + 1]);
         continue;
       }

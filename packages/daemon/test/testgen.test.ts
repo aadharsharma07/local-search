@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { openDb } from "../src/db/index.ts";
 import { appendTests } from "../src/diagnose.ts";
-import { cleanQuery, copiedWords, echoes, generateTests, queryPrompt, rewritePrompt, sampleForGeneration } from "../src/testgen.ts";
+import { cleanQuery, copiedWords, echoes, generateTests, makeSpecificityCheck, queryPrompt, rewritePrompt, sampleForGeneration } from "../src/testgen.ts";
 
 type DB = ReturnType<typeof openDb>;
 const long = (s: string) => `${s} ${"plus several more ordinary words to reach the minimum length needed here".repeat(1)}`;
@@ -12,8 +12,8 @@ const long = (s: string) => `${s} ${"plus several more ordinary words to reach t
 function file(db: DB, path: string, kind: string, text: string, hash = `h:${path}`) {
   db.prepare("INSERT OR IGNORE INTO contents(hash, text, extractor, extracted_at) VALUES (?, ?, 't', 0)").run(hash, text);
   db.prepare(
-    "INSERT INTO files(path, content_hash, size, mtime, ext, kind, state, first_seen) VALUES (?, ?, 1, ?, '.x', ?, 'indexed', 0)",
-  ).run(path, hash, Date.UTC(2026, 2, 10), kind);
+    "INSERT INTO files(path, content_hash, size, mtime, ext, kind, state, first_seen) VALUES (?, ?, 1, ?, ?, ?, 'indexed', 0)",
+  ).run(path, hash, Date.UTC(2026, 2, 10), path.slice(path.lastIndexOf(".")), kind);
 }
 
 describe("echo check", () => {
@@ -25,6 +25,27 @@ describe("echo check", () => {
   });
   it("accepts a description in everyday words", () => {
     expect(echoes("gym membership payment from spring", c)).toBe(false);
+  });
+});
+
+describe("specificity", () => {
+  // Rarity weights as search computes them, over 1000 documents: "stuff" is everywhere, "gym" is rare.
+  const df: Record<string, number> = { some: 500, old: 200, stuff: 300, gym: 4, membership: 15, payment: 60 };
+  const weigh = (terms: string[]) => new Map(terms.map((t) => [t, Math.log(1001 / ((df[t] ?? 0) + 0.5))]));
+  const specific = makeSpecificityCheck(weigh, 1000);
+  it("needs two content words, one of them rare", () => {
+    expect(specific("gym membership payment")).toBe(true);
+    expect(specific("some old stuff")).toBe(false);
+    expect(specific("gym")).toBe(false);
+  });
+
+  it("starts over when a search is too vague", async () => {
+    const c = [{ fileId: 1, path: "/d/a.pdf", kind: "document", mtime: 0, text: long("monthly dues for the fitness club") }];
+    const answers = ["some old stuff", "gym membership payment"];
+    const prompts: string[] = [];
+    const out = await generateTests(c, async (p) => (prompts.push(p), answers.shift() ?? null), { isSpecific: specific });
+    expect(out).toEqual([{ q: "gym membership payment", path: "/d/a.pdf" }]);
+    expect(prompts.every((p) => p.startsWith("Someone is looking"))).toBe(true); // fresh describe, not a rewrite
   });
 });
 
@@ -46,6 +67,7 @@ describe("sampling", () => {
     file(db, "/b/in-testset.pdf", "document", long("lease agreement"));
     file(db, "/p/shot.png", "image", "Booking confirmed flight to Lisbon seat 23A\n\nPNG image. 1100x700 pixels, landscape");
     file(db, "/p/photo.jpg", "image", "JPEG photo image. 640x480 pixels, landscape. camera Google Pixel 8");
+    file(db, "/a/settings.json", "text", long("tool settings permissions allow list"));
     const got = sampleForGeneration(db, { n: 10, exclude: new Set(["/b/in-testset.pdf"]), minImages: 5 });
     expect(got.map((g) => g.path).sort()).toEqual(["/a/notes.md", "/p/shot.png"]);
     expect(got[0]!.path).toBe("/p/shot.png"); // images first, up to minImages
@@ -74,7 +96,7 @@ describe("generation", () => {
     const out = await generateTests(cands, write);
     expect(out).toEqual([{ q: "bill i sent a cafe", path: "/d/hollis_invoice.pdf" }]);
     expect(prompts[1]).toContain("Do not use any of these words: hollis, invoice, bakery, logo.");
-    expect(prompts).toHaveLength(5); // 2 for the first file, 3 for the hopeless one
+    expect(prompts).toHaveLength(6); // 2 for the first file, 4 for the hopeless one
   });
 
   it("names the words a search copied from the file name or its opening", () => {

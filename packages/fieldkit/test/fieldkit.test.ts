@@ -13,6 +13,16 @@ import { scoreRankings } from "@local-search/daemon/shared/testset";
 import { walkAll } from "@local-search/daemon/shared/walk";
 
 describe("walk", () => {
+  it("skips hidden dot-folders anywhere below a root", () => {
+    const root = mkdtempSync(join(tmpdir(), "fk-dot-"));
+    mkdirSync(join(root, "work", ".claude"), { recursive: true });
+    writeFileSync(join(root, "work", ".claude", "settings.local.json"), "{}");
+    writeFileSync(join(root, "work", "notes.md"), "x");
+    const { files, stats } = walkAll([root], []);
+    expect(files.map((f) => f.ext)).toEqual([".md"]);
+    expect(stats.excludedDirs).toBe(1);
+  });
+
   it("skips excluded folders, Office temp files and links", () => {
     const root = mkdtempSync(join(tmpdir(), "fk-walk-"));
     mkdirSync(join(root, "a", "node_modules"), { recursive: true });

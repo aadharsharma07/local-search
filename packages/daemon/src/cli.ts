@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 import { bench, compareDeep, writeBench } from "./bench.ts";
 import { CONFIG_PATH, DATA_DIR, defaultPython, loadDaemonConfig, REPO_ROOT, type DaemonConfig } from "./config.ts";
 import { appendTests, suggestTests, why } from "./diagnose.ts";
-import { generateTests, sampleForGeneration } from "./testgen.ts";
+import { generateTests, makeSpecificityCheck, sampleForGeneration } from "./testgen.ts";
 import { deepSearch, IdleLoader, loadExpander, loadReranker, openOrganizer, ORGANIZER_URI } from "./embed/extras.ts";
 import { organize } from "./enrich/organize.ts";
 import { installStartup, removeStartup } from "./startup.ts";
@@ -15,7 +15,7 @@ import { loadTestSet } from "./shared/testset.ts";
 import { openDb } from "./db/index.ts";
 import { EMBEDDINGGEMMA, HashEmbedder, LlamaEmbedder, type Embedder } from "./embed/index.ts";
 import { processQueue, scan, stateCounts } from "./ingest/index.ts";
-import { search, type SearchOptions } from "./search/index.ts";
+import { search, termWeights, type SearchOptions } from "./search/index.ts";
 import { WorkerClient } from "./shared/worker.ts";
 
 const HELP = `lsd — local-search daemon
@@ -119,7 +119,10 @@ async function main() {
     console.error(`Writing searches for ${candidates.length} files with the local 4B model (loads once)...`);
     const loader = new IdleLoader(() => openOrganizer(join(DATA_DIR, "models")));
     const org = await loader.get();
+    const documents = (db.prepare("SELECT count(*) AS n FROM contents").get() as { n: number }).n;
+    const isSpecific = makeSpecificityCheck((terms) => termWeights(db, terms), documents);
     const made = await generateTests(candidates, org.writeQuery, {
+      isSpecific,
       onProgress: (d, k) => process.stderr.write(`\r  ${d}/${candidates.length} files · ${k} searches kept`),
     });
     process.stderr.write("\n");

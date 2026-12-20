@@ -22,6 +22,12 @@ export type WriteQueryFn = (prompt: string, attempt: number) => Promise<string |
 /** JSON schema the generating model is constrained to. */
 export const QUERY_SCHEMA = { type: "object", properties: { query: { type: "string" } }, required: ["query"] } as const;
 
+/** What people search for: documents, notes, screenshots and photos (no config or data formats). */
+export const GEN_EXTS = new Set([
+  ".pdf", ".docx", ".txt", ".md", ".markdown", ".rst", ".org",
+  ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff",
+]);
+
 /** Small deterministic PRNG, so the same seed samples the same files. */
 function rng(seed: number) {
   let s = seed >>> 0 || 1;
@@ -39,15 +45,15 @@ export function sampleForGeneration(
 ): GenCandidate[] {
   const rows = db
     .prepare(
-      `SELECT f.id AS fileId, f.path, f.kind, f.mtime, f.content_hash AS hash, c.text FROM files f
+      `SELECT f.id AS fileId, f.path, f.ext, f.kind, f.mtime, f.content_hash AS hash, c.text FROM files f
        JOIN contents c ON c.hash = f.content_hash
        WHERE f.deleted_at IS NULL AND f.state IN ('indexed', 'enriched') AND f.kind IN ('document', 'text', 'image')
        ORDER BY f.id`,
     )
-    .all() as (GenCandidate & { hash: string })[];
+    .all() as (GenCandidate & { hash: string; ext: string })[];
   const seenHash = new Set<string>();
   const pool = rows.filter((r) => {
-    if (opts.exclude?.has(r.path) || seenHash.has(r.hash)) return false;
+    if (opts.exclude?.has(r.path) || seenHash.has(r.hash) || !GEN_EXTS.has(r.ext.toLowerCase())) return false;
     if (contentWords(r.text) < (r.kind === "image" ? 6 : 12)) return false;
     seenHash.add(r.hash);
     return true;
@@ -155,25 +161,47 @@ export function cleanQuery(raw: string | null): string | null {
   return w.length >= 3 && w.length <= 8 ? w.join(" ") : null;
 }
 
-/** Write a search per candidate, retrying echoes; candidates whose every try echoes are skipped. */
+/**
+ * A search specific enough to be a fair test: at least two content words, and one of them rare in
+ * the index (in about 2% of documents or fewer). "some old stuff" could mean dozens of files.
+ * Uses the rarity weights search computes; `weigh` returns a weight per term.
+ */
+export function makeSpecificityCheck(weigh: (terms: string[]) => Map<string, number>, documents: number): (q: string) => boolean {
+  const rareDf = Math.max(2, 0.02 * documents);
+  const minWeight = Math.log((documents + 1) / (rareDf + 0.5));
+  return (q) => {
+    const terms = queryTerms(q).filter((t) => !STOPWORDS.has(t));
+    if (terms.length < 2) return false;
+    return [...weigh(terms).values()].some((w) => w >= minWeight);
+  };
+}
+
+/**
+ * Write a search per candidate: describe, rewrite if it copies the file, start over if it is too
+ * vague. Candidates without a usable search after `attempts` tries are skipped.
+ */
 export async function generateTests(
   candidates: GenCandidate[],
   write: WriteQueryFn,
-  opts: { attempts?: number; onProgress?: (done: number, kept: number) => void } = {},
+  opts: { attempts?: number; isSpecific?: (q: string) => boolean; onProgress?: (done: number, kept: number) => void } = {},
 ): Promise<{ q: string; path: string }[]> {
   const out: { q: string; path: string }[] = [];
   let done = 0;
   for (const c of candidates) {
     // Describe first; if that copies the file, rewrite it without the copied words.
     let last: string | null = null;
-    for (let a = 0; a < (opts.attempts ?? 3); a++) {
+    for (let a = 0; a < (opts.attempts ?? 4); a++) {
       const banned = last ? copiedWords(last, c) : [];
       const prompt = last && banned.length ? rewritePrompt(last, banned) : queryPrompt(c);
       const raw = await write(prompt, a);
       const q = cleanQuery(raw);
       if (q && !echoes(q, c)) {
-        out.push({ q, path: c.path });
-        break;
+        if (!opts.isSpecific || opts.isSpecific(q)) {
+          out.push({ q, path: c.path });
+          break;
+        }
+        last = null; // too vague: describe again (later attempts sample more freely)
+        continue;
       }
       if (raw) last = raw.toLowerCase().slice(0, 120);
     }
