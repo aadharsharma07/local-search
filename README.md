@@ -3,11 +3,11 @@
 A private, on-device replacement for Windows Search: ask in plain words, get the file back in under
 a second. Nothing leaves the PC. Personal project; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-**Status: Sprint 3 done, field-tested; Sprint 4 next.** Built: index schema, extraction worker,
-field kit, query planner and hybrid search, `lsd serve` (localhost API, background indexing), the
-search popup, and learning from which results you open. Commands: `pnpm lsd index | search | bench
-| serve | why | testset suggest | startup`. Decisions and recommendations:
-[docs/DECISIONS.md](docs/DECISIONS.md).
+**Status: Sprint 4 done.** Built: index schema, extraction worker, field kit, query planner and
+hybrid search, `lsd serve` (localhost API, background indexing), the search popup, learning from
+which results you open, spelling variants, and receipt fields plus a category tree from a
+background job. Commands: `pnpm lsd index | search | bench | serve | organize | why | testset
+suggest | startup`. Decisions and results: [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Layout
 

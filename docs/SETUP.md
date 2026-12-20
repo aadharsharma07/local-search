@@ -108,7 +108,9 @@ they are marked as made from opens and reported apart from hand-written ones.
 pnpm lsd index                     # bring the index up to date (the daemon does this too)
 pnpm lsd bench                     # recall@5, MRR, latency on the test set
 pnpm lsd bench --with-feedback     # judge only the "Written by hand" line
+pnpm lsd bench --deep              # search harder on every search, against plain search
 pnpm lsd why "<search>" "<file>"   # why a file did or didn't come back
+pnpm lsd organize [--clusters]     # receipt fields and categories now (the daemon also runs it)
 ```
 
 Reports go to `reports\` (gitignored). Back up `%USERPROFILE%\.local-search\index.sqlite` before

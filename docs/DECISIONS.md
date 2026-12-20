@@ -123,3 +123,44 @@ stays in tens of milliseconds).
 6. **Search harder: keep.** It works and costs ~1 s once warm; whether it finds anything plain
    search misses is still to be measured.
 7. **GPU pause:** check with a native GPU-heavy game.
+
+## Sprint 4
+
+The hand-written test set stayed at 8 searches; 12 generated searches were added for receipts
+and documents found only by category (32 generated in all). Read the numbers below with that in
+mind: the 8 real searches can't show a difference smaller than one search.
+
+- **Spelling variants** (55 British/Canadian ↔ American pairs, stemmed, no suffix rules): the one
+  real search that differed by spelling moved up; MRR on the hand-written set rose noticeably,
+  recall unchanged.
+- **`lsd bench --deep`**: search harder on every search against plain search. On the hand-written
+  set one search ranked better, one worse, the rest the same, at about a second each. Keep it on
+  request (Shift+Enter), not as a default.
+- **Receipt fields** (`records`): a 4B model reads documents that look like receipts, invoices,
+  bills or tax slips into type, vendor, date, total and currency, constrained to a JSON schema.
+  The model guessed a currency the document never named, so a currency is now kept only when the
+  document names it. Search treats type and vendor as name words and puts a receipt whose total
+  is an amount in the query first.
+- **Category tree**: ten seeded top-level categories, documents placed by their mean chunk vector,
+  named sub-clusters rebuilt at most daily and stable across rebuilds. Photos with no readable
+  text were placed at random, so documents with too little text or a weak match stay unplaced.
+  Placement of real documents is still coarse (short notes can land in the wrong category).
+  A boost for the query's nearest category was dropped: it hurt whenever placement was wrong and
+  helped nowhere. Categories count only when a query names a category or cluster label.
+- **Cost on the real index:** the first organize run takes about a minute and a half for the
+  whole index; later runs only handle new documents, and clusters at most daily.
+
+Results: on the generated set the bench is unchanged by receipt fields and categories (most of
+those searches were already first: the embedder bridges "gym" to "fitness dues" by itself), and
+the hand-written set is unchanged by them too (none of its searches asks for an amount, vendor
+or category). They are kept because they cost nothing per search and the fields are useful in
+the popup, but nothing yet shows they improve search.
+
+### Recommendations
+
+1. **Grow the hand-written test set**, with searches for amounts, vendors and kinds of document
+   ("the gym receipt", "what I paid the vet"), before tuning receipts or categories further.
+2. **Tighten the record candidate rule**: most candidates on the real index were not receipts
+   (typed "Other"). Harmless for search, but each costs one model call.
+3. **Show record fields in the popup** (vendor, date, total), which is where they pay off today.
+

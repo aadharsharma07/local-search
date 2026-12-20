@@ -16,7 +16,9 @@ version that lives next to the code.
 
 - **Node daemon** (`packages/daemon`): the only owner of `index.sqlite` and of all models, which
   it loads once at start and keeps loaded. Serves a localhost API with a random token. Runs ingest
-  (a low-priority background queue that pauses while the GPU is busy) and queries.
+  (a low-priority background queue that pauses while the GPU is busy), the organize job after
+  each indexing pass (receipt fields and categories, with a 4B model loaded only while it has
+  work), and queries.
 - **Python extraction worker** (`worker/`): JSON lines over stdio, one file per request. No database
   access. The daemon times out, kills and restarts it on poison files.
 - **Search popup** (`ui/`): Tauri window on a global hotkey (Alt+Space by default). Talks to the
@@ -36,10 +38,13 @@ or chunk settings change. Schema: `packages/daemon/src/db/migrations.ts`.
 Decisions and their reasons are in [DECISIONS.md](DECISIONS.md).
 
 1. **Plan** (`packages/daemon/src/planner`): match terms (stemmed, filler removed, weighted by
-   rarity in the index), a time window, recency, file type, screenshot and origin. Model-free.
+   rarity in the index, in every British/American spelling), a time window, recency, file type,
+   screenshot, origin and money amounts. Model-free.
 2. **Retrieve**: keyword (FTS5/BM25), vector (embeddinggemma, the only resident model) and
-   file/folder name lists, plus files opened for the same or a similar past search (half weight),
-   fused with RRF.
+   file/folder name lists (a receipt's type and vendor count as name words), receipts whose total
+   is an amount in the query, files in a category or cluster whose label matches (half weight, no
+   top-rank bonus), and files opened for the same or a similar past search (half weight), fused
+   with RRF.
 3. **Adjust** by the plan: time fit from the content date or modified time, newest/oldest first
    among close matches, small type/screenshot/origin boosts. Nothing is filtered.
 4. **Search harder, on request** (Shift+Enter in the popup): query expansion fused with the
@@ -70,7 +75,8 @@ sent as `Authorization: Bearer <token>`. The popup (`ui/`) is its only client.
 | Sprint 2 (done) | Query planner (dates, recency, type, origin); rarity-weighted terms; re-extract on upgrades; `lsd serve` with background index queue, resident embedder and localhost API; rerank/expansion switches (off). Everything integration dropped |
 | Sprint 3 (done) | Tauri popup (Windows installer from CI); feedback from opens feeds ranking; search harder on demand; `lsd why`, `lsd testset suggest`, `lsd startup` |
 | Visit 2 (done) | Sprint 3 run on Windows; sideways-text OCR fix; stress-test set; recommendations in [DECISIONS.md](DECISIONS.md) |
-| Sprint 4 (next) | Grow the hand-written test set first, then act on the Sprint 4 recommendations in [DECISIONS.md](DECISIONS.md) |
+| Sprint 4 (done) | Spelling variants; `lsd bench --deep`; receipt fields and a category tree from a background organize job (`lsd organize`); amount matching; more generated searches |
+| Next | Grow the hand-written test set; see the Sprint 4 results in [DECISIONS.md](DECISIONS.md) |
 
 ## Development model
 
