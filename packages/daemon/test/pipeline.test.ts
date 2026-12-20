@@ -1,6 +1,6 @@
 // End-to-end ingest and search over a copy of the fixture corpus, with the real Python worker and
 // the no-model HashEmbedder. It runs OCR (a small ONNX model), so it only runs in CI or when
-// LS_HEAVY_TESTS=1 is set; never on the dev Mac by default.
+// LS_HEAVY_TESTS=1 is set; never by default.
 import { cpSync, existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

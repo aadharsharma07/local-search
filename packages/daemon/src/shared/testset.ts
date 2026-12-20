@@ -34,7 +34,7 @@ export interface TestSet {
  * "expected" paths may be absolute or relative to "root" (default: the file's own folder).
  */
 export function loadTestSet(path: string, defaultRoot?: string): TestSet {
-  if (!existsSync(path)) throw new Error(`No test set at ${path}. See docs/FIELD-VISIT.md, step 3.`);
+  if (!existsSync(path)) throw new Error(`No test set at ${path}. See docs/SETUP.md, "The private test set".`);
   const raw = JSON.parse(readFileSync(path, "utf8")) as {
     root?: string;
     now?: string;

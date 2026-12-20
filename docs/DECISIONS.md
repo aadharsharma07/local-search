@@ -1,7 +1,7 @@
 # Decisions
 
-What the field visits settled, and why. Reasons are kept qualitative on purpose: reports stay on
-the PC (see `docs/FIELD-VISIT.md`), so nothing here describes the machine or its files.
+What the measurements on the PC settled, and why. Reasons are kept qualitative on purpose: reports
+stay on the PC (see [SETUP.md](SETUP.md)), so nothing here describes the machine or its files.
 
 ## Visit 1
 
@@ -52,6 +52,7 @@ Reranking cost about twice its budget and expansion far more; in the bench every
 already first, and no miss was a wording problem. Both are built behind config switches
 (`rerank`, `expand` in `~/.local-search/config.yaml`), load their models only when switched on,
 and can be benched later without new code. Expansion runs only when the first results are weak.
+(Sprint 3: both also run on request as "search harder", see below.)
 
 ### 9. Everything integration is dropped
 The index is small enough that our own filename matching answers instantly, and Everything is a
@@ -75,3 +76,50 @@ number is optimistic until more searches are added.
 
 Sprint 2 also added `lsd serve` (models resident, localhost API with a token, background indexing
 at low priority that pauses while the GPU is busy) and the daemon config file.
+
+## Sprint 3
+
+- **Search popup** (Tauri, Alt+Space): thumbnails, Enter opens, Ctrl+Enter shows in Explorer,
+  Shift+Enter searches harder. Installer built by CI.
+- **Learning from opens:** files opened for the same or a similar past search are added as a
+  half-weight list in the fusion.
+- **Search harder on demand:** expansion and reranking for one search; both models load on first
+  use and unload after 10 idle minutes, so they cost no GPU memory until asked for.
+- **Tools:** `lsd why` (why a file did or didn't come back), `lsd testset suggest` (test entries
+  from opens, marked apart from hand-written ones), `lsd startup` (daemon at logon).
+
+## Visit 2 (Sprint 3 on Windows)
+
+Everything in Sprint 3 ran on Windows: schema v2 upgrade on the real index, the daemon at logon,
+the popup installer and hotkey, thumbnails, opening files and folders, recording opens, and search
+harder with the real models (first call ~12 s while the models load, then ~1 s; a plain search
+stays in tens of milliseconds).
+
+- **Fixed: Windows OCR reads nothing from sideways text** (a document photographed sideways with no
+  EXIF orientation). When the upright pass yields fewer than three real words, it retries turned
+  90° and 270° and keeps the best reading. This was the cause of the one image-only miss.
+- **Bench on the hand-written set:** every search in the top five after the fix (from all but
+  one), still only 8 searches. Feedback made no difference yet: only a few opens, none for a test
+  search.
+- **Generated stress set** (`fixtures/stress/`): invented files with known answers, all found. It
+  was written together with its files, so it checks mechanics (OCR, metadata-only images, date
+  look-alikes, download origin, skipped folders), not real-world recall.
+- **Not yet seen: the GPU pause.** Only a browser game was tried, far below the threshold. The
+  daemon's own GPU work was correctly ignored.
+- **Remaining causes of weaker results:** a document's spelling differs from the search's
+  (British/Canadian vs American), which keyword matching can't bridge; near-identical files in
+  the same date window.
+
+### Recommendations for Sprint 4
+
+1. **Grow the hand-written test set first** (25+, at least 5 for images). Eight searches can't
+   tell the options below apart; tune nothing against the generated set.
+2. **Spelling variants:** a small, model-free British/Canadian ↔ American map in query terms
+   (centre/center, colour/color, cheque/check, cancelled/canceled, organise/organize, …).
+3. **Images beyond metadata: hold.** Add a captioning or image-embedding model only if the larger
+   set shows misses on photos with no text; it costs GPU time and index size.
+4. **Category tree and receipt fields: defer** until searches need them.
+5. **Feedback weight: keep** until real use gives a signal.
+6. **Search harder: keep.** It works and costs ~1 s once warm; whether it finds anything plain
+   search misses is still to be measured.
+7. **GPU pause:** check with a native GPU-heavy game.

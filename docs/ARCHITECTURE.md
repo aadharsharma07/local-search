@@ -23,7 +23,7 @@ version that lives next to the code.
   daemon's API, shows image thumbnails, opens files or their folder, and reports which result was
   opened. Starts at logon with a tray icon; `lsd startup install` does the same for the daemon.
 - **Platform layer**: Windows adapter (Zone.Identifier, cloud placeholder attributes, Windows OCR,
-  Everything) and a macOS adapter for development.
+  known-folder redirection). A macOS adapter remains so CI can run the tests on macOS.
 
 ## Data
 
@@ -46,22 +46,34 @@ Decisions and their reasons are in [DECISIONS.md](DECISIONS.md).
    original at 2x weight, then reranking of the top five. Both models load on first use and unload
    after 10 idle minutes. Config switches can also turn them on for every search (off by default).
 
-## Schedule
+## Daemon API
 
-Development follows the visits, because only the PC can answer the open questions.
+`lsd serve` listens on 127.0.0.1, port 7337 by default. The token is in `~/.local-search/token`,
+sent as `Authorization: Bearer <token>`. The popup (`ui/`) is its only client.
 
-| When | Work |
+- `GET /search?q=<text>&n=<1-50>&log=0|1&deep=0|1` → `{ q, ms, queryId, deep, hits: [{ paths, files, score, snippet, page, trace }] }`.
+  `files` holds each path's id, name, folder, kind, date and size. Searches are logged only with
+  `log=1` (the popup sends that once you stop typing or open a result), and then `queryId` is set.
+  `deep=1` is search harder: query expansion and rerank for this search, models loaded on demand.
+- `POST /feedback` `{ queryId, fileId, action: "open" | "open_folder" | "none", rank }` → `204`.
+  Opens for similar past searches boost those files a little (`trace.opened`).
+- `GET /status` → `{ files: { indexed, queued, … }, indexer: "idle" | "scanning" | "indexing" | "paused" | "off", deep }`
+- `GET /config` → `{ roots, hotkey }`
+- `POST /reindex` → `202`
+
+## History and next
+
+| Stage | Work |
 |---|---|
-| Before Visit 1 (done) | Schema, worker, field kit (S1–S7, S4b), `lsd index / search / bench`, CI dry run |
-| Visit 1 | Field kit, private test set, one-folder index + bench. Decide: embedder, OCR engine, facet routing, expansion, rerank size |
+| Sprint 1 (done) | Schema, worker, field kit (S1–S7, S4b), `lsd index / search / bench`, CI dry run |
+| Visit 1 (done) | Field kit and first bench on the PC. Decided: embedder, OCR engine, facet routing, expansion, rerank size |
 | Sprint 2 (done) | Query planner (dates, recency, type, origin); rarity-weighted terms; re-extract on upgrades; `lsd serve` with background index queue, resident embedder and localhost API; rerank/expansion switches (off). Everything integration dropped |
-| Sprint 3 (done) | Tauri popup (built on the Mac against a model-free dev index, Windows installer from CI); feedback from opens feeds ranking; search harder on demand; `lsd why`, `lsd testset suggest`, `lsd startup` |
-| Visit 2 | Install popup and startup; grow the test set to 25+ searches; bench with and without feedback; diagnose the image miss; watch the GPU pause during a game |
-| Sprint 4 | Decided by Visit 2: category tree and receipt fields (4B model, generated on the PC) if the bigger test set shows searches that need them; image misses |
-| Visits 3–4 | Daily use and tuning |
+| Sprint 3 (done) | Tauri popup (Windows installer from CI); feedback from opens feeds ranking; search harder on demand; `lsd why`, `lsd testset suggest`, `lsd startup` |
+| Visit 2 (done) | Sprint 3 run on Windows; sideways-text OCR fix; stress-test set; recommendations in [DECISIONS.md](DECISIONS.md) |
+| Sprint 4 (next) | Grow the hand-written test set first, then act on the Sprint 4 recommendations in [DECISIONS.md](DECISIONS.md) |
 
 ## Development model
 
-Code on the Mac (no models are run there). CI runs tests on macOS and Windows on every push. Each visit to the PC
-runs `pnpm fieldkit run` (see `docs/FIELD-VISIT.md`). Reports stay on the PC; only the decisions
-written up from them are committed.
+All development, model runs and measurements happen on the one Windows PC ([SETUP.md](SETUP.md)).
+CI runs the tests on Windows and macOS on every push and builds the popup installer. Reports, the
+test set and the config stay on the PC; only decisions written up in general terms are committed.

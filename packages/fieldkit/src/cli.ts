@@ -19,7 +19,7 @@ import { s6 } from "./spikes/s6.ts";
 import { loadTestSet, type TestSet } from "@local-search/daemon/shared/testset";
 import { WorkerClient } from "@local-search/daemon/shared/worker";
 
-const HELP = `fieldkit — measurements for the local-search PC (see docs/FIELD-VISIT.md)
+const HELP = `fieldkit — measurements for the local-search PC (see docs/SETUP.md)
 
 Usage:
   fieldkit run [--skip s6] [--fixtures]      Run everything and write a report

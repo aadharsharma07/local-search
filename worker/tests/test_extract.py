@@ -10,7 +10,7 @@ from lsworker import ocr
 from lsworker.extract import extract, kind_for
 
 CORPUS = Path(__file__).resolve().parents[2] / "fixtures" / "corpus"
-# OCR loads a model, so OCR tests only run in CI (or with LS_HEAVY_TESTS=1), never on the dev Mac.
+# OCR loads a model, so OCR tests only run in CI (or with LS_HEAVY_TESTS=1), never by default.
 HEAVY = bool(os.environ.get("CI") or os.environ.get("LS_HEAVY_TESTS"))
 HAS_OCR = HEAVY and bool(ocr.available_engines())
 

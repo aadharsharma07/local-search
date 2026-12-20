@@ -22,19 +22,17 @@ Files open, and thumbnails load, only from the folders the daemon indexes (`GET 
 - `src-tauri/src/lib.rs`: hotkey, tray icon (Search / Quit), single instance, start at logon
   (installed Windows builds only), and the `open_file` / `reveal_file` commands that check the path.
 
-## Develop on the Mac (no models)
+## Develop
 
-Rust is needed once: `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`, then
-`. "$HOME/.cargo/env"`.
+Rust is needed once: `winget install Rustlang.Rustup` (it uses the Visual Studio Build Tools from
+[docs/SETUP.md](../docs/SETUP.md)); WebView2 ships with Windows 11.
 
-```sh
-# Terminal 1: the daemon on the synthetic fixtures, model-free
-mkdir -p ~/.local-search
-printf 'roots:\n  - %s/fixtures/corpus\n' "$PWD" > ~/.local-search/config.yaml
-pnpm lsd serve --embedder hash
+The popup talks to the daemon that is already running (`lsd startup install`, or `pnpm lsd serve`
+in a terminal). Quit the installed popup from its tray icon first (it is single-instance and uses
+the same hotkey), then:
 
-# Terminal 2: the popup (the window shows at start in dev)
-pnpm --filter @local-search/ui tauri dev
+```powershell
+pnpm --filter @local-search/ui tauri dev     # the window shows at start in dev
 ```
 
 The Windows installer is built by CI: Actions → **popup build** → artifact

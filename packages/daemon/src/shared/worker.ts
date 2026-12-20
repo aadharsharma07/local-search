@@ -45,7 +45,7 @@ export class WorkerClient {
   ) {
     if (!existsSync(python)) {
       throw new Error(
-        `Python worker not found at ${python}. Set up worker/.venv first (see docs/FIELD-VISIT.md).`,
+        `Python worker not found at ${python}. Set up worker/.venv first (see docs/SETUP.md).`,
       );
     }
   }
