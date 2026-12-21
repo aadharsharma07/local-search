@@ -216,14 +216,23 @@ reports the GPU backend, the GPU memory and whether a given GGUF fits (from its 
 
 ### Results (generated stress set, each tier forced on one PC with `--tier`)
 
-| Tier | recall@5 | MRR | p50 | Search harder |
-|---|---|---|---|---|
-| `gpu-large` | 93.8% | 0.931 | 20 ms | 100%, p50 ≈ 1.0 s |
-| `cpu` | 93.8% | 0.931 | 42 ms | 100%, p50 ≈ 3.8 s |
-| `minimal` | 93.8% | 0.931 | 22 ms | — |
+| Tier | recall@5 | MRR | p50 | Search harder | Organize |
+|---|---|---|---|---|---|
+| `gpu-large` | 93.8% | 0.931 | 20 ms | 100%, p50 ≈ 1.0 s | ≈ 28 s |
+| `gpu-small` | 93.8% | 0.931 | 20 ms | 100%, p50 ≈ 1.0 s | ≈ 20 s |
+| `cpu` | 93.8% | 0.931 | 42 ms | 100%, p50 ≈ 3.8 s | ≈ 51 s |
+| `minimal` | 93.8% | 0.931 | 22 ms | — | categories only |
 
 Plain search is the same in every tier, as intended. On the CPU the search is about twice as slow,
-still far inside the budget, and search harder is about four times slower. Organize on `gpu-large`
-took about 30 s for the stress set. The 1.7B organizer (`gpu-small`, `cpu`) hasn't been measured
-yet: its record and cluster-name quality next to the 4B is the open item. A real second machine
-hasn't been tried; the tiers were simulated on this PC.
+still far inside the budget, and search harder is about four times slower.
+
+**1.7B organizer against the 4B** (the 12 receipt-like documents in the stress set): they agree on
+11 of 12 types, vendors and totals. The 4B called one gym bill a "Bill" where the 1.7B said
+"Receipt". On one tax summary the 1.7B took a person's name as the vendor and the wrong total.
+Where an invoice gave no date, the 1.7B made one up (wrong year) and the 4B left it blank. A rule
+now drops a date whose year the document doesn't contain, the same as the existing currency rule,
+and after it the dates agree on all 12. The 1.7B's cluster names are plainer ("invoice",
+"experience") than the 4B's, but still usable. Search results don't change, because records and
+clusters only add matches. So the 1.7B is good enough for the small tiers.
+
+A real second machine hasn't been tried; the tiers were simulated on this PC.

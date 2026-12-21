@@ -56,6 +56,11 @@ describe("receipt fields", () => {
     // A currency the document never names is a guess: dropped.
     expect(normalizeRecord({ type: "Receipt", vendor: "A", date: "", total: 1, currency: "USD" }, "TOTAL $1.00")?.currency).toBe("");
     expect(normalizeRecord({ type: "Receipt", vendor: "A", date: "", total: 1, currency: "CAD" }, "Total 1.00 CAD")?.currency).toBe("CAD");
+    // A date whose year the document never writes is made up: dropped.
+    const dated = (text: string) => normalizeRecord({ type: "Invoice", vendor: "A", date: "2023-05-07", total: 1, currency: "" }, text)?.date;
+    expect(dated("Invoice issued May 2026, due on receipt")).toBe("");
+    expect(dated("Invoice date: 2023-05-07")).toBe("2023-05-07");
+    expect(dated("Date 07/05/23")).toBe("2023-05-07");
   });
 
   it("stores a record and fills a missing content date from it", async () => {

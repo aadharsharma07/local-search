@@ -58,7 +58,8 @@ export function recordPrompt(text: string): string {
 
 /**
  * Clean up model output: known type, trimmed strings, a valid date, a finite total. With the
- * document text, a currency is kept only when the document names it (models default to USD).
+ * document text, a currency is kept only when the document names it (models default to USD), and a
+ * date only when its year appears in the document.
  */
 export function normalizeRecord(raw: unknown, text?: string): RecordFields | null {
   if (!raw || typeof raw !== "object") return null;
@@ -69,7 +70,11 @@ export function normalizeRecord(raw: unknown, text?: string): RecordFields | nul
   const total = typeof r.total === "number" && Number.isFinite(r.total) ? Math.round(r.total * 100) / 100 : null;
   let currency = str(r.currency, 3).toUpperCase();
   if (text !== undefined && currency && !new RegExp(`\\b${currency}\\b`, "i").test(text)) currency = "";
-  return { type, vendor: str(r.vendor, 80), date, total, currency };
+  // Small models fill in a date the document doesn't have (often with the wrong year): keep it only
+  // when its year is written in the text, in full or as two digits ("05/07/26").
+  const year = date.slice(0, 4);
+  const datedInText = text === undefined || !date || new RegExp(`\\b(?:${year}|${year.slice(2)})\\b`).test(text);
+  return { type, vendor: str(r.vendor, 80), date: datedInText ? date : "", total, currency };
 }
 
 /** Contents that look like records and have no record from this model yet. */
