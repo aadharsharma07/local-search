@@ -1,7 +1,7 @@
 // Background "organize" job: receipt fields for documents that look like records, top-level
 // category placement for every document, and named sub-clusters at most once a day. Runs after
-// indexing goes idle (serve.ts) or by hand (`lsd organize`). The 4B model loads only when there is
-// something for it to do.
+// indexing goes idle (serve.ts) or by hand (`lsd organize`). The organizer model loads only when
+// there is something for it to do; without one (the minimal tier) only the model-free placement runs.
 
 import type { DB } from "../db/index.ts";
 import type { Embedder } from "../embed/index.ts";
@@ -16,8 +16,8 @@ export interface OrganizeOptions {
   embedder: Embedder;
   /** Model id recorded with each record; a different id means records are redone. */
   model: string;
-  /** Loads the 4B model on first call (and keeps it until the caller unloads it). */
-  organizer: () => Promise<Organizer>;
+  /** Loads the organizer model on first call (and keeps it until the caller unloads it); null: none. */
+  organizer: (() => Promise<Organizer>) | null;
   log?: (s: string) => void;
   /** Checked between model calls; true stops the job early (e.g. the GPU is busy). */
   shouldStop?: () => Promise<boolean>;
@@ -39,8 +39,9 @@ export async function organize(o: OrganizeOptions): Promise<OrganizeResult> {
   const res: OrganizeResult = { records: 0, placed: 0, clusters: null, stopped: false };
 
   // 1. Receipt fields, a few at a time so a busy GPU can stop the job between documents.
-  for (let batch = pendingRecords(db, o.model, 20); batch.length; batch = pendingRecords(db, o.model, 20)) {
-    const org = await o.organizer();
+  const getOrganizer = o.organizer;
+  for (let batch = getOrganizer ? pendingRecords(db, o.model, 20) : []; batch.length && getOrganizer; batch = pendingRecords(db, o.model, 20)) {
+    const org = await getOrganizer();
     for (const r of batch) {
       if (await o.shouldStop?.()) return { ...res, stopped: true };
       const fields = await org.extractRecord(r.text);
@@ -57,8 +58,8 @@ export async function organize(o: OrganizeOptions): Promise<OrganizeResult> {
 
   // 3. Named sub-clusters, at most once a day.
   const last = Number((db.prepare("SELECT value FROM meta WHERE key = 'organize_clusters_at'").get() as { value: string } | undefined)?.value ?? 0);
-  if (o.forceClusters || now - last >= CLUSTER_EVERY_MS) {
-    res.clusters = await rebuildClusters(db, placed, async (parent, samples) => (await o.organizer()).nameCluster(parent, samples), {
+  if (getOrganizer && (o.forceClusters || now - last >= CLUSTER_EVERY_MS)) {
+    res.clusters = await rebuildClusters(db, placed, async (parent, samples) => (await getOrganizer()).nameCluster(parent, samples), {
       shouldStop: o.shouldStop,
     });
     db.prepare("INSERT INTO meta(key, value) VALUES ('organize_clusters_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(

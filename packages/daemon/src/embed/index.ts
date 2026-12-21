@@ -95,10 +95,11 @@ export class LlamaEmbedder implements Embedder {
   ) {}
 
   static async load(opts: LlamaEmbedderOptions): Promise<LlamaEmbedder> {
-    const { getLlama, resolveModelFile } = await import("node-llama-cpp");
+    const { resolveModelFile } = await import("node-llama-cpp");
     const { mkdirSync } = await import("node:fs");
+    const { getSharedLlama } = await import("../hardware.ts");
     mkdirSync(opts.modelsDir, { recursive: true });
-    const llama = await getLlama({ gpu: "auto" });
+    const llama = await getSharedLlama();
     const modelPath = await resolveModelFile(opts.uri, { directory: opts.modelsDir, cli: false });
     const model = await llama.loadModel({ modelPath });
     const ctx = await model.createEmbeddingContext({ contextSize: opts.contextSize ?? 2048 });

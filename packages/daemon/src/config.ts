@@ -1,7 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, normalize, resolve } from "node:path";
-import { parse } from "yaml";
+import { Document, parse, parseDocument } from "yaml";
+import { TIER_NAMES, type ModelsConfig, type Tier } from "./models.ts";
 import { knownFolders } from "./shared/platform.ts";
 
 export const REPO_ROOT = resolve(import.meta.dirname, "../../..");
@@ -35,6 +36,12 @@ export interface DaemonConfig {
   deepSearch: boolean;
   /** Global shortcut that opens the popup (Tauri accelerator syntax). */
   hotkey: string;
+  /** Model tier (see models.ts). `lsd setup` writes the tier it picked; "auto" re-picks at every start. */
+  models: ModelsConfig;
+  /** Pause background work while other programs use more than this much of the GPU (percent). */
+  gpuBusyPercent: number;
+  /** Pause background work while a laptop runs on battery. */
+  pauseOnBattery: boolean;
 }
 
 export const CONFIG_PATH = join(DATA_DIR, "config.yaml");
@@ -49,9 +56,16 @@ export function loadDaemonConfig(path = CONFIG_PATH): DaemonConfig {
     port: 7337,
     deepSearch: true,
     hotkey: "Alt+Space",
+    models: { tier: "auto" },
+    gpuBusyPercent: 30,
+    pauseOnBattery: true,
   };
   if (!existsSync(path)) return base;
   const user = (parse(readFileSync(path, "utf8")) ?? {}) as Partial<DaemonConfig>;
+  const tier = user.models?.tier;
+  if (tier !== undefined && tier !== "auto" && !TIER_NAMES.includes(tier)) {
+    throw new Error(`config.yaml: models.tier must be auto or one of ${TIER_NAMES.join(", ")} (got ${tier})`);
+  }
   const expand = (p: string) => normalize(p.replace(/^~(?=$|[\\/])/, homedir()));
   return {
     roots: user.roots?.length ? user.roots.map(expand) : base.roots,
@@ -61,7 +75,23 @@ export function loadDaemonConfig(path = CONFIG_PATH): DaemonConfig {
     port: user.port ?? base.port,
     deepSearch: user.deepSearch ?? base.deepSearch,
     hotkey: user.hotkey ?? base.hotkey,
+    models: {
+      tier: tier ?? "auto",
+      ...(user.models?.organizer ? { organizer: user.models.organizer === "off" ? "off" : expand(user.models.organizer) } : {}),
+    },
+    gpuBusyPercent: user.gpuBusyPercent ?? base.gpuBusyPercent,
+    pauseOnBattery: user.pauseOnBattery ?? base.pauseOnBattery,
   };
+}
+
+/**
+ * Set models.tier in config.yaml, keeping everything else (comments included). Creates the file
+ * when missing.
+ */
+export function writeTier(tier: Tier | "auto", path = CONFIG_PATH): void {
+  const doc = existsSync(path) ? parseDocument(readFileSync(path, "utf8")) : new Document({});
+  doc.setIn(["models", "tier"], tier);
+  writeFileSync(path, String(doc));
 }
 
 export function defaultPython(): string {

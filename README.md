@@ -3,11 +3,28 @@
 A private, on-device replacement for Windows Search: ask in plain words, get the file back in under
 a second. Nothing leaves the PC. Personal project; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-**Status: Sprint 4 done.** Built: index schema, extraction worker, field kit, query planner and
+**Status: Sprint 5 done.** Built: index schema, extraction worker, field kit, query planner and
 hybrid search, `lsd serve` (localhost API, background indexing), the search popup, learning from
-which results you open, spelling variants, and receipt fields plus a category tree from a
-background job. Commands: `pnpm lsd index | search | bench | serve | organize | why | testset
-suggest | startup`. Decisions and results: [docs/DECISIONS.md](docs/DECISIONS.md).
+which results you open, spelling variants, receipt fields plus a category tree from a
+background job, and `lsd setup`, which picks models to suit the PC it runs on. Commands: `pnpm lsd
+setup | hardware | index | search | bench | serve | organize | why | testset | startup`. Decisions
+and results: [docs/DECISIONS.md](docs/DECISIONS.md).
+
+## Requirements
+
+Any Windows 10 or 11 PC with 8 GB of RAM or more. A GPU is optional: NVIDIA (CUDA), AMD or Intel
+(Vulkan), integrated graphics, or none. `pnpm lsd setup` checks the install and reads the GPU and
+RAM. It then picks one of four model tiers, downloads that tier's models (0.3–4.5 GB) and starts the
+daemon at logon:
+
+| Tier | For | Background organizer | Search harder |
+|---|---|---|---|
+| `gpu-large` | 6 GB+ of GPU memory | Qwen3-4B | yes |
+| `gpu-small` | 3–6 GB, or integrated graphics with 16 GB of RAM | Qwen3-1.7B | yes |
+| `cpu` | no usable GPU, 16 GB of RAM | Qwen3-1.7B, slow | yes, slower |
+| `minimal` | under 16 GB of RAM | off | off |
+
+Search itself uses the same small embedder in every tier. Install steps: [docs/SETUP.md](docs/SETUP.md).
 
 ## Layout
 
@@ -22,8 +39,7 @@ suggest | startup`. Decisions and results: [docs/DECISIONS.md](docs/DECISIONS.md
 
 ## Develop
 
-Development, models and measurements all happen on one Windows PC. Setup, daily use, the private
-test set and benchmarking: [docs/SETUP.md](docs/SETUP.md).
+Setup, daily use, the private test set and benchmarking: [docs/SETUP.md](docs/SETUP.md).
 
 ```powershell
 pnpm install

@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { DATA_DIR, type DaemonConfig } from "./config.ts";
 import type { DB } from "./db/index.ts";
 import type { Embedder } from "./embed/index.ts";
-import { processQueue, scan, stateCounts } from "./ingest/index.ts";
+import { onBattery } from "./hardware.ts";
+import { processQueue, queued, scan, stateCounts } from "./ingest/index.ts";
 import { recordFeedback, type Feedback } from "./search/feedback.ts";
 import { searchWithMeta, type SearchOptions } from "./search/index.ts";
 import type { WorkerClient } from "./shared/worker.ts";
@@ -49,6 +50,12 @@ export interface IndexerOptions {
   log: (s: string) => void;
   /** Pause while other programs use more than this much of the GPU's 3D engine (percent). */
   gpuBusyPercent?: number;
+  /** Check the GPU at all (off when models run on the CPU). Default true. */
+  gpuPause?: boolean;
+  /** Pause while on battery. Default false. */
+  pauseOnBattery?: boolean;
+  /** Files per indexing slice (smaller on the CPU so pauses take effect sooner). Default 10. */
+  slice?: number;
   gpuCheckMs?: number;
   rescanMs?: number;
   /**
@@ -56,8 +63,9 @@ export interface IndexerOptions {
    * says to stop, true while the GPU is busy.
    */
   afterIndex?: (shouldStop: () => Promise<boolean>) => Promise<void>;
-  /** For tests: replaces the GPU probe. */
+  /** For tests: replace the GPU and battery probes. */
   gpu?: () => Promise<number>;
+  battery?: () => Promise<boolean>;
 }
 
 /**
@@ -66,11 +74,15 @@ export interface IndexerOptions {
  */
 export class Indexer {
   state: "idle" | "scanning" | "indexing" | "paused" = "idle";
+  /** Why the indexer is paused, while it is. */
+  pausedFor: "gpu" | "battery" | null = null;
+  /** Files done and left in the current pass, for /status (a first index on a CPU takes hours). */
+  progress = { done: 0, left: 0 };
   private running = false;
   private again = false;
   private watchers: FSWatcher[] = [];
   private timers: NodeJS.Timeout[] = [];
-  private lastGpu = { at: 0, busy: false };
+  private lastCheck: { at: number; reason: "gpu" | "battery" | null } = { at: 0, reason: null };
 
   constructor(private o: IndexerOptions) {}
 
@@ -102,12 +114,15 @@ export class Indexer {
     for (const t of this.timers) clearInterval(t);
   }
 
-  private async gpuBusy(): Promise<boolean> {
+  /** Why background work should wait right now (battery first: it is the cheaper check), or null. */
+  async pauseReason(): Promise<"gpu" | "battery" | null> {
     const every = this.o.gpuCheckMs ?? 30_000;
-    if (Date.now() - this.lastGpu.at < every) return this.lastGpu.busy;
-    const use = await (this.o.gpu ?? gpuUsage)();
-    this.lastGpu = { at: Date.now(), busy: use > (this.o.gpuBusyPercent ?? 30) };
-    return this.lastGpu.busy;
+    if (Date.now() - this.lastCheck.at < every) return this.lastCheck.reason;
+    let reason: "gpu" | "battery" | null = null;
+    if (this.o.pauseOnBattery && (await (this.o.battery ?? onBattery)())) reason = "battery";
+    else if ((this.o.gpuPause ?? true) && (await (this.o.gpu ?? gpuUsage)()) > (this.o.gpuBusyPercent ?? 30)) reason = "gpu";
+    this.lastCheck = { at: Date.now(), reason };
+    return reason;
   }
 
   /** One scan-and-index pass; a request during a pass schedules one more pass. */
@@ -125,28 +140,35 @@ export class Indexer {
         const cloudCheck = process.platform === "win32" ? (p: string[]) => worker.cloudCheck(p) : undefined;
         const s = await scan(db, { roots: cfg.roots, excludeDirs: cfg.excludeDirs, cloudCheck });
         if (s.added || s.changed || s.tombstoned) log(`scan: ${s.added} new · ${s.changed} changed · ${s.tombstoned} removed`);
+        const slice = this.o.slice ?? 10;
+        this.progress = { done: 0, left: queued(db) };
         for (;;) {
-          if (await this.gpuBusy()) {
-            if (this.state !== "paused") log("GPU busy: indexing paused");
+          const why = await this.pauseReason();
+          if (why) {
+            if (this.pausedFor !== why) log(why === "gpu" ? "GPU busy: indexing paused" : "on battery: indexing paused");
             this.state = "paused";
+            this.pausedFor = why;
             await sleep(this.o.gpuCheckMs ?? 30_000);
             continue;
           }
+          this.pausedFor = null;
           this.state = "indexing";
-          const r = await processQueue(db, { worker, embedder, limit: 10 });
+          const r = await processQueue(db, { worker, embedder, limit: slice });
           const done = r.indexed + r.linked + r.failed;
+          this.progress = { done: this.progress.done + done, left: queued(db) };
           if (done) log(`indexed ${r.indexed} · linked ${r.linked} · failed ${r.failed}`);
-          if (done < 10) break;
+          if (done < slice) break;
         }
         if (this.o.afterIndex) {
           this.state = "indexing";
-          await this.o.afterIndex(() => this.gpuBusy());
+          await this.o.afterIndex(async () => (await this.pauseReason()) !== null);
         }
       } while (this.again);
     } catch (e) {
       this.o.log(`indexer error: ${(e as Error).message}`);
     } finally {
       this.state = "idle";
+      this.pausedFor = null;
       this.running = false;
     }
   }
@@ -164,6 +186,8 @@ export interface ServeOptions {
   deep?: () => Promise<Pick<SearchOptions, "rerank" | "expand">>;
   /** Settings the popup needs: folders it may show thumbnails from, and its shortcut. */
   popup?: { roots: string[]; hotkey: string };
+  /** Model tier in use, reported by /status. */
+  tier?: string;
 }
 
 /**
@@ -246,7 +270,15 @@ export function startServer(o: ServeOptions): Promise<{ server: Server; port: nu
         return send(204, null);
       }
       if (req.method === "GET" && url.pathname === "/status") {
-        return send(200, { files: stateCounts(o.db), indexer: o.indexer?.state ?? "off", deep: !!o.deep });
+        const ix = o.indexer;
+        return send(200, {
+          files: stateCounts(o.db),
+          indexer: ix?.state ?? "off",
+          ...(ix?.pausedFor ? { pausedFor: ix.pausedFor } : {}),
+          ...(ix && ix.state !== "idle" ? { progress: ix.progress } : {}),
+          ...(o.tier ? { tier: o.tier } : {}),
+          deep: !!o.deep,
+        });
       }
       if (req.method === "GET" && url.pathname === "/config") {
         return send(200, o.popup ?? { roots: [], hotkey: "Alt+Space" });

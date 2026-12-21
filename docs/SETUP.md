@@ -1,9 +1,9 @@
-# Setup and measuring (Windows PC)
+# Setup and measuring (any Windows PC)
 
-Everything is developed, run and measured on one Windows PC with the GPU, the models and the real
-files. Nothing about the PC or its files goes into the repo: reports, the private test set, the
-config and the S5 review file stay local (`reports/` is gitignored). Only decisions written up in
-general terms are committed ([DECISIONS.md](DECISIONS.md)).
+These steps work on any Windows 10/11 PC, with or without a GPU. `pnpm lsd setup` adapts the models
+to the machine. Nothing about a PC or its files goes into the repo: reports, the private test set,
+the config and the S5 review file stay local (`reports/` is gitignored). Only decisions written up
+in general terms are committed ([DECISIONS.md](DECISIONS.md)).
 
 ## 1. One-time setup
 
@@ -35,10 +35,38 @@ worker\.venv\Scripts\python -m pip install --upgrade pip
 worker\.venv\Scripts\python -m pip install -e "worker[ocr,windows,dev]"
 ```
 
-Check that Windows OCR has a language pack for your files: Settings → Time & language → Language
-& region; the language should list "Optical character recognition". Without it, RapidOCR is used.
+Then run setup. It is safe to run again at any time:
 
-Models download on first use to `%USERPROFILE%\.local-search\models`.
+```powershell
+pnpm lsd setup
+```
+
+1. **Install check:** Node, SQLite (better-sqlite3 and sqlite-vec), the Python worker and OCR.
+   Anything broken is marked ✗ with the command that fixes it.
+2. **Hardware and tier:** reads the GPU and RAM through llama.cpp, then picks a tier (table in the
+   [README](../README.md#requirements)). It checks llama.cpp's own estimate of whether the 4B
+   organizer fits on the GPU, and writes `models.tier` into `config.yaml`.
+3. **Models:** shows what is missing and its size, then downloads it from Hugging Face to
+   `%USERPROFILE%\.local-search\models`.
+4. **Folders:** lists the folders it will index.
+5. **Start at logon:** installs the hidden startup script.
+
+`--yes` answers yes to every question. `--tier <name>` forces a tier, and `--tier auto` picks again
+(for example after a GPU change). `pnpm lsd hardware` shows what was detected without changing
+anything. Any command accepts `--tier` for one run, which is how the tiers are compared on one PC.
+
+**Troubleshooting**
+
+- *SQLite ✗ after `pnpm install`:* the Build Tools or the ClangCL toolset are missing (see above).
+  Install them, run `pnpm install` again, then run setup again.
+- *OCR ! "Windows OCR unavailable":* Settings → Time & language → Language & region. Add or update a
+  language so it lists "Optical character recognition". Until then RapidOCR is used, which is
+  slower.
+- *GPU not used:* `pnpm lsd hardware` shows the reason. Up-to-date GPU drivers provide Vulkan; NVIDIA
+  cards use CUDA when it is available. Without a GPU the `cpu` or `minimal` tier still searches at
+  full quality. Only the background organizer and "search harder" are slower or off.
+- *Laptop:* background work pauses on battery (`pauseOnBattery: false` turns this off) and while
+  games use the GPU (`gpuBusyPercent`, default 30).
 
 ## 2. Develop and test
 
@@ -54,11 +82,13 @@ committed fixtures with `worker\.venv\Scripts\python fixtures\generate.py`.
 ## 3. Run it day to day
 
 ```powershell
-pnpm lsd startup install      # start the daemon hidden at logon (a script in the Startup folder)
+pnpm lsd startup install      # start the daemon hidden at logon (lsd setup does this too)
 ```
 
 The daemon logs to `%USERPROFILE%\.local-search\daemon.log` (`Get-Content -Tail 20` reads it while
-it runs). `pnpm lsd startup remove` undoes it.
+it runs). Past 5 MB it is moved to `daemon.log.old` at the next logon. `pnpm lsd startup remove`
+undoes the startup script. `/status` on the API reports the tier, any pause (GPU or battery) and the
+indexing progress.
 
 **Popup:** the **popup build** workflow on GitHub Actions produces the installer artifact
 `local-search-popup-windows` (`gh run download <run> -n local-search-popup-windows`). It isn't
@@ -69,8 +99,9 @@ menu. Enter opens a result, Ctrl+Enter shows it in Explorer, Shift+Enter searche
 
 **Config** (`%USERPROFILE%\.local-search\config.yaml`, optional): `roots` (default: Documents,
 Downloads, Desktop and Pictures, wherever Windows put them), extra `excludeDirs`, `rerank`,
-`expand`, `deepSearch`, `hotkey`, `port`. Program, game and code-project folders are skipped
-automatically.
+`expand`, `deepSearch`, `hotkey`, `port`, `models` (`tier`: auto, gpu-large, gpu-small, cpu or
+minimal; `organizer`: a GGUF URI, or `off`), `gpuBusyPercent`, `pauseOnBattery`. Program, game and
+code-project folders are skipped automatically.
 
 ## 4. The private test set
 

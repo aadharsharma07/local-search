@@ -1,14 +1,16 @@
 // Optional models behind config switches (both off by default; see docs/DECISIONS.md).
 // Loaded only when switched on, so the always-resident set stays the embedder alone.
 
-export const RERANKER_URI = "hf:ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF/qwen3-reranker-0.6b-q8_0.gguf";
-export const EXPANSION_URI = "hf:tobil/qmd-query-expansion-1.7B-gguf/qmd-query-expansion-1.7B-q4_k_m.gguf";
+import { getSharedLlama } from "../hardware.ts";
+import { EXPANSION_URI, RERANKER_URI } from "../models.ts";
+
+export { EXPANSION_URI, RERANKER_URI };
 
 async function loadModel(uri: string, modelsDir: string) {
-  const { getLlama, resolveModelFile } = await import("node-llama-cpp");
+  const { resolveModelFile } = await import("node-llama-cpp");
   const { mkdirSync } = await import("node:fs");
   mkdirSync(modelsDir, { recursive: true });
-  const llama = await getLlama({ gpu: "auto" });
+  const llama = await getSharedLlama();
   const modelPath = await resolveModelFile(uri, { directory: modelsDir, cli: false });
   return llama.loadModel({ modelPath });
 }
@@ -142,9 +144,7 @@ export function deepSearch(modelsDir: string, idleMs?: number): IdleLoader<{ rer
   }, idleMs);
 }
 
-export const ORGANIZER_URI = "hf:unsloth/Qwen3-4B-Instruct-2507-GGUF/Qwen3-4B-Instruct-2507-Q4_K_M.gguf";
-
-/** What the background organize job asks of the 4B model. */
+/** What the background organize job asks of the organizer model. */
 export interface Organizer {
   extractRecord: import("../enrich/records.ts").ExtractRecordFn;
   nameCluster: (parent: string, samples: { name: string; snippet: string }[]) => Promise<{ label: string; description: string } | null>;
@@ -153,15 +153,22 @@ export interface Organizer {
   model: string;
 }
 
+/** Hybrid Qwen3 models (not the 2507 instruct ones) think before answering unless told not to. */
+export function needsNoThink(uri: string): boolean {
+  return /qwen3-\d/i.test(uri) && !/instruct/i.test(uri);
+}
+
 /**
- * The 4B instruct model for receipt fields and cluster names. Output is constrained by a JSON
- * schema grammar, so it can't ramble; anything that still fails to parse counts as "no answer".
+ * The organizer (the tier's instruct model) for receipt fields and cluster names. Output is
+ * constrained by a JSON schema grammar, so it can't ramble; anything that still fails to parse
+ * counts as "no answer".
  */
-export async function openOrganizer(modelsDir: string): Promise<Loaded<Organizer>> {
-  const { LlamaChatSession } = await import("node-llama-cpp");
+export async function openOrganizer(modelsDir: string, uri: string): Promise<Loaded<Organizer>> {
+  const { LlamaChatSession, QwenChatWrapper } = await import("node-llama-cpp");
   const { RECORD_SCHEMA, normalizeRecord, recordPrompt } = await import("../enrich/records.ts");
   const { CLUSTER_NAME_SCHEMA, clusterPrompt } = await import("../enrich/categories.ts");
-  const model = await loadModel(ORGANIZER_URI, modelsDir);
+  const model = await loadModel(uri, modelsDir);
+  const chatWrapper = needsNoThink(uri) ? new QwenChatWrapper({ thoughts: "discourage" }) : undefined;
   const llama = model.llama;
   const ctx = await model.createContext({ contextSize: 2048 });
   const recordGrammar = await llama.createGrammarForJsonSchema(RECORD_SCHEMA as never);
@@ -169,7 +176,7 @@ export async function openOrganizer(modelsDir: string): Promise<Loaded<Organizer
   const { QUERY_SCHEMA } = await import("../testgen.ts");
   const queryGrammar = await llama.createGrammarForJsonSchema(QUERY_SCHEMA as never);
   const ask = async (prompt: string, grammar: typeof recordGrammar, maxTokens: number, temperature = 0, seed?: number): Promise<unknown> => {
-    const session = new LlamaChatSession({ contextSequence: ctx.getSequence() });
+    const session = new LlamaChatSession({ contextSequence: ctx.getSequence(), ...(chatWrapper ? { chatWrapper } : {}) });
     try {
       const out = await session.prompt(prompt, { grammar, maxTokens, temperature, ...(seed !== undefined ? { seed } : {}) });
       return grammar.parse(out);
@@ -181,7 +188,7 @@ export async function openOrganizer(modelsDir: string): Promise<Loaded<Organizer
   };
   return {
     value: {
-      model: ORGANIZER_URI,
+      model: uri,
       extractRecord: async (text) => normalizeRecord(await ask(recordPrompt(text), recordGrammar, 120), text),
       nameCluster: async (parent, samples) => {
         const r = (await ask(clusterPrompt(parent, samples), nameGrammar as typeof recordGrammar, 60)) as { label?: unknown; description?: unknown } | null;

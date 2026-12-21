@@ -313,3 +313,8 @@ export function stateCounts(db: DB): Record<string, number> {
   const rows = db.prepare("SELECT state, count(*) AS n FROM files GROUP BY state").all() as { state: string; n: number }[];
   return Object.fromEntries(rows.map((r) => [r.state, r.n]));
 }
+
+/** Files waiting to be (re)indexed. */
+export function queued(db: DB): number {
+  return (db.prepare("SELECT count(*) AS n FROM files WHERE state IN ('queued', 'stale') AND deleted_at IS NULL").get() as { n: number }).n;
+}

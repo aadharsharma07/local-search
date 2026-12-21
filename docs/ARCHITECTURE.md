@@ -6,7 +6,8 @@ version that lives next to the code.
 
 ## Scope (v1)
 
-- Personal tool on one mid-range Windows 11 desktop with an 8 GB AMD GPU.
+- Personal tool for any Windows 10/11 PC. Built and tuned on a mid-range desktop with an 8 GB GPU;
+  `lsd setup` picks a model tier per machine (GPU, small GPU, CPU-only, minimal; see `models.ts`).
 - Job: find the file. Ranked results in ≤300 ms for filename-like queries, ≤700 ms for semantic ones.
 - Indexes PDF, docx, txt/md and images (OCR text, plus metadata stored in the image). Not code,
   email, audio, video, archives or cloud-only files, and not program, game or code-project folders.
@@ -76,7 +77,8 @@ sent as `Authorization: Bearer <token>`. The popup (`ui/`) is its only client.
 | Sprint 3 (done) | Tauri popup (Windows installer from CI); feedback from opens feeds ranking; search harder on demand; `lsd why`, `lsd testset suggest`, `lsd startup` |
 | Visit 2 (done) | Sprint 3 run on Windows; sideways-text OCR fix; stress-test set; recommendations in [DECISIONS.md](DECISIONS.md) |
 | Sprint 4 (done) | Spelling variants; `lsd bench --deep`; receipt fields and a category tree from a background organize job (`lsd organize`); amount matching; more generated searches |
-| Next | Grow the hand-written test set; see the Sprint 4 results in [DECISIONS.md](DECISIONS.md) |
+| Sprint 5 (done) | Any Windows PC: hardware profile, model tiers, `lsd setup` and `lsd hardware`, battery pause, log rotation |
+| Next | Grow the hand-written test set; see the results in [DECISIONS.md](DECISIONS.md) |
 
 ## Development model
 

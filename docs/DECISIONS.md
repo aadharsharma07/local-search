@@ -176,3 +176,54 @@ They are kept apart (`from: "generated"`, their own bench line) and never count 
 bar: a set written by the same kind of model that searches can't prove the search works for a
 person. The quality bar stays on hand-written searches and searches made from real opens.
 
+
+## Sprint 5: any Windows PC
+
+Goal: someone with a different Windows PC clones the repo, runs `pnpm lsd setup`, and gets models
+that fit their machine. Until now the model choice was hard-coded for one 8 GB GPU.
+
+### Tiers from a hardware profile, not whichllm
+
+whichllm (MIT) inspired this: detect the machine, then recommend models that fit. It isn't used
+directly. It ranks chat models only, so it has nothing for the embedder or reranker. It is a separate
+Python tool, and it fetches its model index online. node-llama-cpp, which already runs the models,
+reports the GPU backend, the GPU memory and whether a given GGUF fits (from its header alone).
+`lsd setup` uses that to pick one of four tested tiers:
+
+| Tier | Chosen when | Organizer | Search harder |
+|---|---|---|---|
+| `gpu-large` | ≥ 6 GB of dedicated GPU memory, and the 4B fits fully | Qwen3-4B-Instruct-2507 | GPU |
+| `gpu-small` | 3–6 GB, or integrated graphics with ≥ 16 GB of RAM | Qwen3-1.7B (thinking off) | GPU |
+| `cpu` | no usable GPU (or < 3 GB), ≥ 16 GB of RAM | Qwen3-1.7B | CPU |
+| `minimal` | < 16 GB of RAM | none | off |
+
+- The embedder is the same in every tier, so search quality doesn't depend on the machine and an
+  index stays valid. Only the background organizer (receipt fields, cluster names) and search harder
+  change.
+- The tier uses total GPU memory, not free memory, so a game running at startup doesn't downgrade it.
+- Setup writes the tier into `config.yaml`. `models.tier: auto` re-picks at every daemon start.
+- Records store the model that made them, so changing the organizer redoes them in the background.
+
+### Smaller machines
+
+- Background work pauses on battery (`pauseOnBattery`). The GPU-busy threshold is a setting
+  (`gpuBusyPercent`), and tiers that run on the CPU skip the GPU check.
+- CPU tiers index 3 files per slice instead of 10, so pauses and searches get in sooner. `/status`
+  reports the tier, the pause reason and the indexing progress.
+- `minimal` still places documents in top-level categories: that step uses stored vectors and no
+  model.
+- `daemon.log` is rotated at logon past 5 MB (one `.old` kept). It used to grow forever.
+
+### Results (generated stress set, each tier forced on one PC with `--tier`)
+
+| Tier | recall@5 | MRR | p50 | Search harder |
+|---|---|---|---|---|
+| `gpu-large` | 93.8% | 0.931 | 20 ms | 100%, p50 ≈ 1.0 s |
+| `cpu` | 93.8% | 0.931 | 42 ms | 100%, p50 ≈ 3.8 s |
+| `minimal` | 93.8% | 0.931 | 22 ms | — |
+
+Plain search is the same in every tier, as intended. On the CPU the search is about twice as slow,
+still far inside the budget, and search harder is about four times slower. Organize on `gpu-large`
+took about 30 s for the stress set. The 1.7B organizer (`gpu-small`, `cpu`) hasn't been measured
+yet: its record and cluster-name quality next to the 4B is the open item. A real second machine
+hasn't been tried; the tiers were simulated on this PC.

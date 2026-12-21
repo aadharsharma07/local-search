@@ -203,4 +203,13 @@ describe("organize job", () => {
     await organize({ db: empty, embedder, model: "stub-4b", organizer: async () => (loads++, stubOrganizer([])), forceClusters: true });
     expect(loads).toBe(0);
   });
+
+  it("still places documents without an organizer model (minimal tier)", async () => {
+    const db = openDb(":memory:");
+    await doc(db, "/r.pdf", RECEIPT);
+    for (let i = 0; i < 7; i++) await doc(db, `/n${i}.md`, `personal notes journal ideas list ${i}: things to remember, plans for the weekend, a few thoughts and reminders`);
+    const r = await organize({ db, embedder, model: "none", organizer: null, forceClusters: true });
+    expect(r).toMatchObject({ records: 0, clusters: null, stopped: false });
+    expect(r.placed).toBeGreaterThan(0);
+  });
 });

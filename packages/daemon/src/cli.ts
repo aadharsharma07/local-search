@@ -4,10 +4,13 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { bench, compareDeep, writeBench } from "./bench.ts";
-import { CONFIG_PATH, DATA_DIR, defaultPython, loadDaemonConfig, REPO_ROOT, type DaemonConfig } from "./config.ts";
+import { CONFIG_PATH, DATA_DIR, defaultPython, loadDaemonConfig, REPO_ROOT, writeTier, type DaemonConfig } from "./config.ts";
 import { appendTests, suggestTests, why } from "./diagnose.ts";
 import { generateTests, makeSpecificityCheck, sampleForGeneration } from "./testgen.ts";
-import { deepSearch, IdleLoader, loadExpander, loadReranker, openOrganizer, ORGANIZER_URI } from "./embed/extras.ts";
+import { deepSearch, IdleLoader, loadExpander, loadReranker, openOrganizer } from "./embed/extras.ts";
+import { detectHardware, formatHardware, getSharedLlama } from "./hardware.ts";
+import { modelUris, pickTier, resolveModels, TIER_NAMES, TIER_SUMMARY, TIERS, type ResolvedModels, type Tier } from "./models.ts";
+import { chooseTier, doctor, formatBytes, formatCheck, modelsToFetch, SETUP_DONE } from "./setup.ts";
 import { organize } from "./enrich/organize.ts";
 import { installStartup, removeStartup } from "./startup.ts";
 import { Indexer, startServer, writeToken } from "./serve.ts";
@@ -21,6 +24,9 @@ import { WorkerClient } from "./shared/worker.ts";
 const HELP = `lsd — local-search daemon
 
 Usage:
+  lsd setup [--tier <tier>] [--yes]                 Check the install, pick models for this PC, download them,
+                                                     start at logon. Safe to re-run.
+  lsd hardware [--json]                              GPU, RAM and the model tier this PC gets
   lsd index [--roots a,b] [--exclude x,y] [--embedder gemma|hash]
                                                      Scan folders and index new or changed files
   lsd search "<query>" [-n 10] [--explain]          Hybrid keyword + vector + filename search
@@ -39,10 +45,104 @@ Options:
   --embedder <name>  gemma (default; runs a model, use on the PC) or hash (no model, keyword-level)
   --ocr <engine>     auto (default), windows, rapidocr, tesseract, or none (skip OCR entirely)
   --exclude <names>  Extra folder names to skip anywhere, added to the built-in list
+  --tier <tier>      Model tier for this command only (auto or a tier below; overrides config.yaml)
   --with-feedback    Let files opened for past searches boost results (bench ignores them by default)
 
-Settings (roots, excludeDirs, rerank, expand, port, deepSearch, hotkey) are read from ${CONFIG_PATH}.
+Model tiers (models.tier in config.yaml; auto picks from the hardware at every start):
+${TIER_NAMES.map((t) => `  ${t.padEnd(10)} ${TIER_SUMMARY[t]}`).join("\n")}
+
+Settings (roots, excludeDirs, models, rerank, expand, port, deepSearch, hotkey, gpuBusyPercent,
+pauseOnBattery) are read from ${CONFIG_PATH}.
 `;
+
+/**
+ * The tier this run uses. With "auto" the hardware decides (and llama.cpp starts with the GPU if it
+ * can); a tier set in config also fixes where models run, so "cpu" keeps them off the GPU.
+ */
+async function modelsForRun(cfg: DaemonConfig, embedder: string, tierFlag?: string): Promise<ResolvedModels> {
+  if (embedder === "hash") return resolveModels({ tier: "minimal" }, null); // no models at all
+  const models = { ...cfg.models, ...(tierFlag ? { tier: parseTier(tierFlag) } : {}) };
+  if (models.tier === "auto") return resolveModels(models, await detectHardware());
+  const m = resolveModels(models, null);
+  await getSharedLlama(m.gpu);
+  return m;
+}
+
+function parseTier(s: string): Tier | "auto" {
+  if (s === "auto" || TIER_NAMES.includes(s as Tier)) return s as Tier | "auto";
+  throw new Error(`--tier must be auto or one of ${TIER_NAMES.join(", ")}`);
+}
+
+async function ask(question: string, yes: boolean): Promise<boolean> {
+  if (yes) return true;
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    return !/^n/i.test((await rl.question(`${question} [Y/n] `)).trim());
+  } finally {
+    rl.close();
+  }
+}
+
+async function setup(values: { tier?: string; yes?: boolean }): Promise<void> {
+  const cfg = loadDaemonConfig();
+  const modelsDir = join(DATA_DIR, "models");
+  console.log("1. Install check");
+  const checks = await doctor();
+  for (const c of checks) console.log(formatCheck(c));
+  if (checks.some((c) => !c.ok)) {
+    process.exitCode = 1;
+    return console.log("\nFix the ✗ items above and run lsd setup again.");
+  }
+
+  console.log("\n2. Hardware and models");
+  // --tier auto re-picks from the hardware; no flag keeps a tier chosen on an earlier run.
+  const flag = values.tier ? parseTier(values.tier) : undefined;
+  const forced = flag ? (flag === "auto" ? undefined : flag) : cfg.models.tier !== "auto" ? cfg.models.tier : undefined;
+  const hw = await detectHardware();
+  console.log(formatHardware(hw).replace(/^/gm, "  "));
+  const choice = forced
+    ? { tier: forced, reason: flag ? "--tier" : "kept from config.yaml; lsd setup --tier auto re-picks" }
+    : await chooseTier(hw, modelsDir);
+  console.log(`  Tier: ${choice.tier} (${choice.reason}): ${TIER_SUMMARY[choice.tier]}`);
+  if ("fit" in choice && choice.fit) {
+    const f = choice.fit;
+    console.log(`  Organizer estimate: ${f.gpuLayers}/${f.totalLayers} layers on the GPU · ${formatBytes(f.vramBytes)} GPU memory`);
+  }
+  writeTier(choice.tier);
+  console.log(`  Saved to ${CONFIG_PATH} (models.tier; set it to auto to re-pick at every start).`);
+
+  console.log("\n3. Models");
+  const override = cfg.models.organizer === "off" ? null : cfg.models.organizer;
+  const list = modelsToFetch(choice.tier, cfg, modelsDir, override);
+  const missing = list.filter((d) => !d.local);
+  for (const d of list) console.log(`  ${d.local ? "✓" : "·"} ${d.uri.replace(/^hf:/, "")}`);
+  if (missing.length) {
+    const { readGgufFileInfo, GgufInsights, resolveModelFile } = await import("node-llama-cpp");
+    let total = 0;
+    for (const d of missing) {
+      try {
+        total += (await GgufInsights.from(await readGgufFileInfo(d.uri, { logWarnings: false }))).modelSize;
+      } catch {
+        /* size unknown: still downloadable */
+      }
+    }
+    if (await ask(`  Download ${missing.length} model${missing.length > 1 ? "s" : ""}${total ? ` (about ${formatBytes(total)})` : ""} from Hugging Face now?`, !!values.yes)) {
+      for (const d of missing) await resolveModelFile(d.uri, { directory: modelsDir, cli: true });
+    } else console.log("  Skipped: models download on first use instead.");
+  } else console.log("  All downloaded.");
+
+  console.log("\n4. Folders");
+  for (const r of cfg.roots) console.log(`  ${existsSync(r) ? "✓" : "· (missing)"} ${r}`);
+  console.log(`  Change them with roots: [...] in ${CONFIG_PATH}`);
+
+  console.log("\n5. Start at logon");
+  let startupFile: string | null = null;
+  if (await ask("  Start the daemon hidden at every logon?", !!values.yes)) {
+    startupFile = installStartup(REPO_ROOT, DATA_DIR);
+    console.log(`  Installed: ${startupFile}`);
+  }
+  console.log(SETUP_DONE(startupFile));
+}
 
 /** Reranker and expander, loaded only when switched on in the config. */
 async function loadExtras(cfg: DaemonConfig): Promise<Pick<SearchOptions, "rerank" | "expand">> {
@@ -76,6 +176,9 @@ async function main() {
       deep: { type: "boolean", default: false },
       clusters: { type: "boolean", default: false },
       review: { type: "boolean", default: false },
+      tier: { type: "string" },
+      yes: { type: "boolean", short: "y", default: false },
+      json: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -92,7 +195,26 @@ async function main() {
     return;
   }
 
+  if (cmd === "setup") return setup(values);
+
+  if (cmd === "hardware") {
+    const hw = await detectHardware();
+    const choice = pickTier(hw);
+    const cfg = loadDaemonConfig();
+    const inUse = resolveModels(cfg.models, hw);
+    if (values.json) return console.log(JSON.stringify({ hardware: hw, picked: choice, inUse: { tier: inUse.tier, organizer: inUse.organizer, deepSearch: inUse.deepSearch } }, null, 2));
+    console.log(formatHardware(hw));
+    console.log(`This PC gets: ${choice.tier} (${choice.reason}): ${TIER_SUMMARY[choice.tier]}`);
+    if (inUse.tier !== choice.tier) console.log(`In use: ${inUse.tier} (${inUse.reason})`);
+    console.log(`Models: ${modelUris(inUse).map((u) => u.split("/").pop()).join(", ")}`);
+    return;
+  }
+
   const db = openDb(values.db ?? join(DATA_DIR, "index.sqlite"));
+  // Commands that load models settle the tier first: it fixes GPU vs CPU before any model loads.
+  const loadsModels = ["why", "index", "organize", "bench", "serve", "search"].includes(cmd) || (cmd === "testset" && rest[0] === "generate");
+  const models = loadsModels ? await modelsForRun(loadDaemonConfig(), values.embedder!, values.tier) : resolveModels({ tier: "minimal" }, null);
+  const modelsDir = join(DATA_DIR, "models");
 
   if (cmd === "why") {
     const [q, path] = rest;
@@ -116,8 +238,10 @@ async function main() {
     const want = Math.max(1, Math.min(200, Number(values.n ?? 20) || 20));
     const candidates = sampleForGeneration(db, { n: want, exclude: new Set(existing.flatMap((q) => q.expected)) });
     if (!candidates.length) return console.log("No files with enough readable content to write searches for.");
-    console.error(`Writing searches for ${candidates.length} files with the local 4B model (loads once)...`);
-    const loader = new IdleLoader(() => openOrganizer(join(DATA_DIR, "models")));
+    const organizerUri = models.organizer;
+    if (!organizerUri) throw new Error(`The ${models.tier} tier has no organizer model; set models.organizer in ${CONFIG_PATH} to use one.`);
+    console.error(`Writing searches for ${candidates.length} files with ${organizerUri.split("/").pop()} (loads once)...`);
+    const loader = new IdleLoader(() => openOrganizer(modelsDir, organizerUri));
     const org = await loader.get();
     const documents = (db.prepare("SELECT count(*) AS n FROM contents").get() as { n: number }).n;
     const isSpecific = makeSpecificityCheck((terms) => termWeights(db, terms), documents);
@@ -204,18 +328,20 @@ async function main() {
   }
 
   if (cmd === "organize") {
+    const organizerUri = models.organizer;
+    if (!organizerUri) console.error(`The ${models.tier} tier runs no organizer model: categories only, no receipt fields or named clusters.`);
     const embedder = await makeEmbedder(values.embedder!);
-    const loader = new IdleLoader(() => openOrganizer(join(DATA_DIR, "models")));
+    const loader = organizerUri ? new IdleLoader(() => openOrganizer(modelsDir, organizerUri)) : null;
     const t0 = performance.now();
     const r = await organize({
       db,
       embedder,
-      model: ORGANIZER_URI,
-      organizer: () => loader.get(),
+      model: organizerUri ?? "none",
+      organizer: loader ? () => loader.get() : null,
       forceClusters: values.clusters,
       log: (m) => console.error(m),
     });
-    await loader.close();
+    await loader?.close();
     await embedder.close();
     console.log(
       `organize: ${r.records} records · ${r.placed} documents placed · clusters ${r.clusters ? `kept ${r.clusters.kept}, named ${r.clusters.named}, removed ${r.clusters.removed}` : "not due"} · ${Math.round((performance.now() - t0) / 1000)} s`,
@@ -229,7 +355,7 @@ async function main() {
     let r = await bench(db, embedder, t, { withFeedback: values["with-feedback"] });
     if (values.deep) {
       // Search harder on every search, compared with the plain run above on the same index.
-      const loader = deepSearch(join(DATA_DIR, "models"));
+      const loader = deepSearch(modelsDir);
       const t0 = performance.now();
       const extra = { ...(await loader.get()), forceExpand: true };
       const loadMs = performance.now() - t0;
@@ -250,34 +376,55 @@ async function main() {
     const cfg = loadDaemonConfig();
     const log = (m: string) => console.error(`[${new Date().toTimeString().slice(0, 8)}] ${m}`);
     const worker = new WorkerClient(defaultPython(), 60_000);
-    log("loading models (kept loaded while serving)");
+    log(`model tier: ${models.tier} (${models.reason}) · loading the embedder (kept loaded while serving)`);
     const embedder = await makeEmbedder(values.embedder!);
     const searchOpts = await loadExtras(cfg);
-    // "Search harder" loads real models, so it is off with the model-free hash embedder (Mac dev).
-    const deepLoader = cfg.deepSearch && values.embedder !== "hash" ? deepSearch(join(DATA_DIR, "models")) : null;
+    // "Search harder" needs the reranker + expander: off in the minimal tier and with the hash embedder.
+    const deepLoader = cfg.deepSearch && models.deepSearch ? deepSearch(modelsDir) : null;
     const deep = deepLoader
       ? async () => {
           if (!deepLoader.loaded) log("search harder: loading reranker and expander");
           return deepLoader.get();
         }
       : undefined;
-    // The organize job (receipt fields, categories) runs after each indexing pass; its 4B model
-    // loads only when there is work and unloads after ten idle minutes. Off with the hash embedder.
-    const organizerLoader = values.embedder !== "hash" ? new IdleLoader(() => openOrganizer(join(DATA_DIR, "models"))) : null;
-    const afterIndex = organizerLoader
-      ? async (shouldStop: () => Promise<boolean>) => {
-          try {
-            const r = await organize({ db, embedder, model: ORGANIZER_URI, organizer: () => organizerLoader.get(), shouldStop, log });
-            if (r.stopped) log("organize: paused while the GPU is busy");
-          } catch (e) {
-            log(`organize error: ${(e as Error).message}`);
+    // The organize job (receipt fields, categories) runs after each indexing pass; its model loads
+    // only when there is work and unloads after ten idle minutes. Without an organizer (minimal tier)
+    // it still places documents in top-level categories. Off with the hash embedder (tests).
+    const organizerUri = models.organizer;
+    const organizerLoader = organizerUri ? new IdleLoader(() => openOrganizer(modelsDir, organizerUri)) : null;
+    const afterIndex =
+      values.embedder !== "hash"
+        ? async (shouldStop: () => Promise<boolean>) => {
+            try {
+              const r = await organize({
+                db,
+                embedder,
+                model: organizerUri ?? "none",
+                organizer: organizerLoader ? () => organizerLoader.get() : null,
+                shouldStop,
+                log,
+              });
+              if (r.stopped) log("organize: paused (GPU busy or on battery)");
+            } catch (e) {
+              log(`organize error: ${(e as Error).message}`);
+            }
           }
-        }
-      : undefined;
-    const indexer = new Indexer({ db, worker, embedder, cfg, log, afterIndex });
+        : undefined;
+    const indexer = new Indexer({
+      db,
+      worker,
+      embedder,
+      cfg,
+      log,
+      afterIndex,
+      gpuPause: models.gpuPause,
+      gpuBusyPercent: cfg.gpuBusyPercent,
+      pauseOnBattery: cfg.pauseOnBattery,
+      slice: models.indexSlice,
+    });
     const token = writeToken();
     const popup = { roots: cfg.roots, hotkey: cfg.hotkey };
-    const { server, port } = await startServer({ db, embedder, token, port: cfg.port, indexer, searchOpts, deep, popup });
+    const { server, port } = await startServer({ db, embedder, token, port: cfg.port, indexer, searchOpts, deep, popup, tier: models.tier });
     log(
       `listening on http://127.0.0.1:${port} · token in ${join(DATA_DIR, "token")} · rerank ${cfg.rerank ? "on" : "off"} · ` +
         `expand ${cfg.expand ? "on" : "off"} · search harder ${deep ? "on demand" : "off"}`,
@@ -288,6 +435,7 @@ async function main() {
       server.close();
       worker.close();
       await deepLoader?.close();
+      await organizerLoader?.close();
       await embedder.close();
       process.exit(0);
     };
