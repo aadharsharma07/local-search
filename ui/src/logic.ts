@@ -39,21 +39,48 @@ export type Action = "open" | "open_folder" | "none";
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
-/** Thin client for the daemon's localhost API. */
+/** Fresh address and token, read again from what the daemon wrote at its last start. */
+export type Reconnect = () => Promise<{ base: string; token: string }>;
+
+/**
+ * Thin client for the daemon's localhost API. The daemon writes a new token each time it starts, so
+ * a 401 (old token) or a refused connection (mid-restart) re-reads the address and token once and
+ * retries; without that the popup stayed broken after every daemon restart.
+ */
 export class Api {
   constructor(
     private base: string,
     private token: string,
     private fetchFn: Fetch = (u, i) => fetch(u, i),
+    private reconnect?: Reconnect,
   ) {}
 
-  private async call<T>(path: string, init: RequestInit = {}): Promise<T> {
-    const res = await this.fetchFn(`${this.base}${path}`, {
+  private send(path: string, init: RequestInit): Promise<Response> {
+    return this.fetchFn(`${this.base}${path}`, {
       ...init,
       headers: { authorization: `Bearer ${this.token}`, ...(init.body ? { "content-type": "application/json" } : {}) },
     });
+  }
+
+  private async call<T>(path: string, init: RequestInit = {}): Promise<T> {
+    let res: Response;
+    try {
+      res = await this.send(path, init);
+      if (res.status === 401 && this.reconnect) res = await this.retry(path, init);
+    } catch (e) {
+      // A cancelled search is not a connection problem.
+      if (!this.reconnect || (e as Error).name === "AbortError") throw e;
+      res = await this.retry(path, init);
+    }
     if (!res.ok) throw new Error(`${path.split("?")[0]}: HTTP ${res.status}`);
     return (res.status === 204 ? null : await res.json()) as T;
+  }
+
+  private async retry(path: string, init: RequestInit): Promise<Response> {
+    const fresh = await this.reconnect!();
+    this.base = fresh.base;
+    this.token = fresh.token;
+    return this.send(path, init);
   }
 
   search(q: string, o: { n?: number; log?: boolean; deep?: boolean; signal?: AbortSignal } = {}): Promise<SearchResponse> {

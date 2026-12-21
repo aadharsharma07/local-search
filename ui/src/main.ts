@@ -34,7 +34,12 @@ let statusTimer: number | undefined;
 async function connect(): Promise<boolean> {
   try {
     const info = await invoke<{ port: number; token: string }>("daemon_info");
-    api = new Api(`http://127.0.0.1:${info.port}`, info.token);
+    // After a daemon restart the token changes: re-read it instead of failing every search.
+    const reconnect = async () => {
+      const i = await invoke<{ port: number; token: string }>("daemon_info");
+      return { base: `http://127.0.0.1:${i.port}`, token: i.token };
+    };
+    api = new Api(`http://127.0.0.1:${info.port}`, info.token, undefined, reconnect);
     const cfg = await api.config();
     await invoke("allow_roots", { roots: cfg.roots });
     await invoke("set_hotkey", { hotkey: cfg.hotkey }).catch((e) => console.warn("hotkey", e));

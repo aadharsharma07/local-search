@@ -36,6 +36,54 @@ describe("Api", () => {
     const api = new Api("http://x", "t", async () => new Response("{}", { status: 401 }));
     await expect(api.status()).rejects.toThrow("/status: HTTP 401");
   });
+
+  it("re-reads the token after a daemon restart (401) and retries once", async () => {
+    const seen: string[] = [];
+    const fetchFn: Fetch = async (_u, init) => {
+      const auth = (init?.headers as Record<string, string>).authorization!;
+      seen.push(auth);
+      return auth === "Bearer new" ? new Response(JSON.stringify({ files: {}, indexer: "idle" })) : new Response("{}", { status: 401 });
+    };
+    let reads = 0;
+    const api = new Api("http://x", "old", fetchFn, async () => (reads++, { base: "http://x", token: "new" }));
+    await expect(api.status()).resolves.toMatchObject({ indexer: "idle" });
+    await api.status(); // the new token is kept
+    expect(seen).toEqual(["Bearer old", "Bearer new", "Bearer new"]);
+    expect(reads).toBe(1);
+  });
+
+  it("retries a refused connection on the new address, but not a cancelled search", async () => {
+    const urls: string[] = [];
+    const api = new Api(
+      "http://127.0.0.1:7337",
+      "t",
+      async (url) => {
+        urls.push(url);
+        if (url.startsWith("http://127.0.0.1:7337")) throw new TypeError("Failed to fetch");
+        return new Response(JSON.stringify({ files: {}, indexer: "idle" }));
+      },
+      async () => ({ base: "http://127.0.0.1:9000", token: "t" }),
+    );
+    await api.status();
+    expect(urls).toEqual(["http://127.0.0.1:7337/status", "http://127.0.0.1:9000/status"]);
+
+    let reconnects = 0;
+    const aborted = new Api(
+      "http://x",
+      "t",
+      async () => {
+        throw new DOMException("aborted", "AbortError");
+      },
+      async () => (reconnects++, { base: "http://x", token: "t" }),
+    );
+    await expect(aborted.search("q")).rejects.toThrow("aborted");
+    expect(reconnects).toBe(0);
+  });
+
+  it("still fails when the daemon is down after re-reading", async () => {
+    const api = new Api("http://x", "t", async () => new Response("{}", { status: 401 }), async () => ({ base: "http://x", token: "t2" }));
+    await expect(api.status()).rejects.toThrow("/status: HTTP 401");
+  });
 });
 
 describe("Session feedback", () => {
