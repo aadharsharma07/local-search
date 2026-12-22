@@ -11,11 +11,13 @@
         <input id="q" type="search" placeholder="Find a file…" autocomplete="off" spellcheck="false" aria-label="Search" aria-controls="results" />
         <button id="close" type="button" title="Close (Esc)" aria-label="Close">×</button>
       </div>
+      <section id="panel" hidden></section>
       <div id="note" hidden></div>
       <ul id="results" role="listbox" aria-label="Results"></ul>
       <footer>
         <span id="status"></span>
         <span class="keys"><kbd>Enter</kbd> open · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> folder · <kbd>Shift</kbd>+<kbd>Enter</kbd> search harder</span>
+        <button id="settings" type="button" title="Folders to search">Folders…</button>
       </footer>
     </main>
     <script type="module" src="/src/main.ts"></script>

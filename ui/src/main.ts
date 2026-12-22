@@ -3,14 +3,18 @@ import { listen } from "@tauri-apps/api/event";
 import {
   Api,
   COMMIT_IDLE_MS,
+  folderName,
   formatDate,
   formatSize,
   highlight,
+  percent,
   Session,
+  setupLine,
   statusLine,
   TYPE_DEBOUNCE_MS,
   typeLabel,
   type Hit,
+  type SetupInfo,
 } from "./logic.ts";
 import "./style.css";
 
@@ -19,6 +23,8 @@ const input = $<HTMLInputElement>("q");
 const list = $<HTMLUListElement>("results");
 const status = $<HTMLDivElement>("status");
 const note = $<HTMLDivElement>("note");
+const panel = $<HTMLElement>("panel");
+const settings = $<HTMLButtonElement>("settings");
 
 let api: Api | null = null;
 let session: Session | null = null;
@@ -29,6 +35,8 @@ let typing: number | undefined;
 let idle: number | undefined;
 let inflight: AbortController | null = null;
 let statusTimer: number | undefined;
+/** True while the setup or folders screen covers the search; clicking elsewhere then keeps it open. */
+let panelOpen = false;
 
 /** Read the port and token the daemon wrote, and let thumbnails load from the indexed folders. */
 async function connect(): Promise<boolean> {
@@ -48,7 +56,6 @@ async function connect(): Promise<boolean> {
   } catch (e) {
     api = null;
     session = null;
-    setNote("The search daemon isn't running. Start it with: pnpm lsd serve", true);
     console.warn(e);
     return false;
   }
@@ -65,8 +72,139 @@ async function refreshStatus() {
   try {
     status.textContent = statusLine(await api.status());
   } catch {
-    status.textContent = "daemon not reachable";
+    // Stopped or restarting: the app starts it again by itself, so just reconnect.
+    status.textContent = "reconnecting…";
+    api = null;
+    void onShown();
   }
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  e.append(...kids);
+  return e;
+}
+
+function button(text: string, onclick: () => void, cls = ""): HTMLButtonElement {
+  const b = el("button", cls, text);
+  b.type = "button";
+  b.onclick = onclick;
+  return b;
+}
+
+/** Cover the search with a screen (setup, folders), or uncover it with null. */
+function showPanel(...content: Node[]) {
+  panelOpen = content.length > 0;
+  panel.hidden = !panelOpen;
+  panel.replaceChildren(...content);
+  input.disabled = panelOpen;
+  settings.hidden = panelOpen;
+  if (!panelOpen) input.focus();
+}
+
+/** Pick the folders to search. First run: also the welcome screen, whose button starts setup. */
+function foldersPanel(info: SetupInfo, first: boolean, done: () => void) {
+  const chosen = new Set(first ? info.defaults : info.roots);
+  const all = [...new Set([...info.defaults, ...info.roots])];
+  const rows = el("div", "folders");
+  const problem = el("p", "problem");
+  const go = button(first ? "Get started" : "Save", () => void save(), "primary");
+  const draw = () => {
+    rows.replaceChildren(
+      ...all.map((p) => {
+        const box = el("input", "");
+        box.type = "checkbox";
+        box.checked = chosen.has(p);
+        box.onchange = () => {
+          if (box.checked) chosen.add(p);
+          else chosen.delete(p);
+          go.disabled = !chosen.size;
+        };
+        const row = el("label", "", box, el("span", "fname", folderName(p)), el("span", "fpath", p));
+        row.title = p;
+        return row;
+      }),
+    );
+    go.disabled = !chosen.size;
+  };
+  const add = button("Add a folder…", async () => {
+    try {
+      const p = await invoke<string | null>("pick_folder");
+      if (!p) return;
+      if (!all.includes(p)) all.push(p);
+      chosen.add(p);
+      draw();
+    } catch (e) {
+      problem.textContent = `Couldn't open the folder picker: ${String(e)}`;
+    }
+  });
+  const save = async () => {
+    go.disabled = true;
+    try {
+      await api!.chooseFolders([...chosen]);
+      await invoke("allow_roots", { roots: [...chosen] });
+      done();
+    } catch (e) {
+      console.warn(e);
+      problem.textContent = "Couldn't save. Check that the folders still exist, then try again.";
+      go.disabled = false;
+    }
+  };
+  draw();
+  const intro = first
+    ? [
+        el("h1", "", "Find any file by what's in it"),
+        el("p", "", "Everything stays on this PC. Pick the folders to search; the first start downloads a small search model (about 330 MB). Extras of up to 4 GB, depending on your PC, follow in the background while you search."),
+      ]
+    : [el("h1", "", "Folders to search"), el("p", "", "Files in folders you turn off disappear from search. The files themselves aren't touched.")];
+  const actions = el("div", "actions", go, add);
+  if (!first) actions.append(button("Cancel", done));
+  showPanel(...intro, rows, actions, problem);
+}
+
+/** Show first-run setup until searching works. Resolves once it does (at once on later runs). */
+async function finishSetup(): Promise<void> {
+  let line: HTMLElement | null = null;
+  let bar: HTMLElement | null = null;
+  for (;;) {
+    const s = (await api!.status()).setup;
+    if (!s || s.phase === "ready") break;
+    if (s.phase === "welcome") {
+      const info = await api!.setup();
+      await new Promise<void>((r) => foldersPanel(info, true, r));
+      continue;
+    }
+    // A normal start only loads the model for a few seconds; keyword search already works then.
+    if (s.phase === "starting" && !line && !s.problem) break;
+    if (!line || !bar) {
+      line = el("p", "");
+      bar = el("div", "fill");
+      showPanel(el("h1", "", "Getting ready"), el("div", "bar", bar), line, el("p", "", "This happens once. You can close this window; press Alt+Space to come back."));
+    }
+    line.textContent = setupLine(s);
+    line.className = s.problem ? "problem" : "";
+    bar.style.width = `${s.phase === "downloading" ? percent(s.done, s.total) : 100}%`;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  if (panelOpen) showPanel();
+}
+
+const SLOW_START_MS = 45_000;
+
+/** The app starts the daemon itself; wait for it, and offer a restart if it takes too long. */
+async function waitForDaemon(): Promise<void> {
+  const t0 = Date.now();
+  for (let slow = false; !(await connect()); ) {
+    if (!slow && Date.now() - t0 > 1_500) setNote("Starting search…");
+    if (!slow && Date.now() - t0 > SLOW_START_MS) {
+      slow = true;
+      setNote("Search is taking longer than usual to start. ", true);
+      note.append(button("Restart it", () => void invoke("restart_daemon")));
+    }
+    await new Promise((r) => setTimeout(r, 1_000));
+  }
+  setNote("");
 }
 
 function render(q: string) {
@@ -203,6 +341,8 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     e.preventDefault();
     void hide();
+  } else if (panelOpen) {
+    return; // arrows and Enter belong to the screen on top
   } else if (e.key === "ArrowDown") {
     e.preventDefault();
     select(selected + 1);
@@ -227,9 +367,26 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
+let starting: Promise<void> | null = null;
+
 /** Each time the hotkey shows the popup: reconnect if needed, select the text, refresh status. */
 async function onShown() {
-  if (!api && !(await connect())) return;
+  if (starting) return starting;
+  if (!api) {
+    starting = (async () => {
+      for (;;) {
+        try {
+          await waitForDaemon();
+          return await finishSetup();
+        } catch (e) {
+          console.warn(e); // the daemon went away during setup: wait for the next one
+          api = null;
+        }
+      }
+    })();
+    await starting.finally(() => (starting = null));
+  }
+  if (panelOpen) return;
   setNote("");
   input.focus();
   input.select();
@@ -240,9 +397,20 @@ async function onShown() {
 
 void listen("popup://shown", () => void onShown());
 void listen("popup://blur", () => {
-  if (!opening) void hide();
+  if (!opening && !panelOpen) void hide();
 });
+settings.onclick = async () => {
+  if (!api || panelOpen) return;
+  try {
+    foldersPanel(await api.setup(), false, () => {
+      showPanel();
+      void refreshStatus();
+    });
+  } catch (e) {
+    console.warn(e);
+    setNote("Folders can be changed here only in the installed app.", true);
+  }
+};
 $<HTMLButtonElement>("close").onclick = () => void hide();
-// The window starts hidden; connect now so the first hotkey press is instant. In dev (tauri dev)
-// the window is shown at start, so treat that as a show.
-void (document.hasFocus() ? onShown() : connect());
+// Connect now, so the first hotkey press is instant and first-run setup is on screen when it shows.
+void onShown();

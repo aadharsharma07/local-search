@@ -1,12 +1,13 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, normalize, resolve } from "node:path";
+import { dirname, join, normalize, resolve } from "node:path";
 import { Document, parse, parseDocument } from "yaml";
 import { TIER_NAMES, type ModelsConfig, type Tier } from "./models.ts";
 import { knownFolders } from "./shared/platform.ts";
 
 export const REPO_ROOT = resolve(import.meta.dirname, "../../..");
-export const DATA_DIR = join(homedir(), ".local-search");
+/** Index, settings, models and log. LSD_DATA_DIR moves it (used to test a first run). */
+export const DATA_DIR = process.env.LSD_DATA_DIR || join(homedir(), ".local-search");
 
 export const DEFAULT_EXCLUDES = [
   "node_modules", ".git", ".svn", ".hg", "__pycache__", ".venv", "venv", ".cache", ".npm",
@@ -94,7 +95,20 @@ export function writeTier(tier: Tier | "auto", path = CONFIG_PATH): void {
   writeFileSync(path, String(doc));
 }
 
+/**
+ * Save the folders chosen in the app, keeping the rest of the file. null means the usual folders.
+ * Always leaves a config.yaml behind: its presence marks first-run setup as done.
+ */
+export function writeAppConfig(roots: string[] | null, path = CONFIG_PATH): void {
+  const doc = existsSync(path) ? parseDocument(readFileSync(path, "utf8")) : new Document({ models: { tier: "auto" } });
+  if (roots) doc.set("roots", roots);
+  else doc.delete("roots");
+  writeFileSync(path, String(doc));
+}
+
 export function defaultPython(): string {
+  // The installed app carries its own Python next to the daemon executable (scripts/build-runtime.mjs).
+  if (process.env.LSD_PACKAGED) return join(dirname(process.execPath), "python", "python.exe");
   return process.platform === "win32"
     ? join(REPO_ROOT, "worker", ".venv", "Scripts", "python.exe")
     : join(REPO_ROOT, "worker", ".venv", "bin", "python");

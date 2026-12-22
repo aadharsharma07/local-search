@@ -1,6 +1,8 @@
 //! The popup's native side: a global hotkey that shows a search window, a tray icon to quit,
-//! start-at-logon, and commands the window calls. Searching itself happens in lsd serve; this
-//! side only reads its port and token, and opens files that live in the indexed folders.
+//! start-at-logon, and commands the window calls. Searching itself happens in the daemon, which
+//! this side starts, restarts if it stops, and ends on quit (see daemon.rs).
+
+mod daemon;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -14,6 +16,8 @@ use tauri_plugin_opener::OpenerExt;
 
 const DEFAULT_HOTKEY: &str = "Alt+Space";
 const DEFAULT_PORT: u16 = 7337;
+/// Passed by the logon entry: start in the tray. Opened any other way, the window shows.
+const HIDDEN_ARG: &str = "--hidden";
 
 /// Folders the daemon indexes: the only places the popup may open files or load thumbnails from.
 #[derive(Default)]
@@ -26,6 +30,9 @@ struct DaemonInfo {
 }
 
 fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    if let Some(d) = std::env::var_os("LSD_DATA_DIR") {
+        return Ok(PathBuf::from(d));
+    }
     Ok(app.path().home_dir().map_err(|e| e.to_string())?.join(".local-search"))
 }
 
@@ -65,14 +72,28 @@ fn check_allowed(path: &str, roots: &State<Roots>) -> Result<PathBuf, String> {
 fn daemon_info(app: AppHandle) -> Result<DaemonInfo, String> {
     let dir = data_dir(&app)?;
     let token = std::fs::read_to_string(dir.join("token"))
-        .map_err(|_| "no token: lsd serve has not started".to_string())?
+        .map_err(|_| "the daemon has not started yet".to_string())?
         .trim()
         .to_string();
-    let port = std::fs::read_to_string(dir.join("config.yaml"))
+    Ok(DaemonInfo { port: daemon_port(&dir), token })
+}
+
+fn daemon_port(dir: &Path) -> u16 {
+    std::fs::read_to_string(dir.join("config.yaml"))
         .ok()
         .and_then(|t| port_from_config(&t))
-        .unwrap_or(DEFAULT_PORT);
-    Ok(DaemonInfo { port, token })
+        .unwrap_or(DEFAULT_PORT)
+}
+
+/// The Windows folder picker; None when cancelled. Runs off the main thread: it waits for the user.
+#[tauri::command]
+async fn pick_folder() -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(daemon::pick_folder).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn restart_daemon(d: State<daemon::Daemon>) {
+    d.restart();
 }
 
 #[tauri::command]
@@ -158,13 +179,18 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![HIDDEN_ARG])))
         .manage(Roots::default())
-        .invoke_handler(tauri::generate_handler![daemon_info, allow_roots, set_hotkey, hide_popup, open_file, reveal_file])
+        .manage(daemon::Daemon::default())
+        .invoke_handler(tauri::generate_handler![daemon_info, allow_roots, set_hotkey, hide_popup, open_file, reveal_file, pick_folder, restart_daemon])
         .setup(|app| {
             let handle = app.handle().clone();
             if let Err(e) = register_hotkey(&handle, DEFAULT_HOTKEY) {
                 eprintln!("hotkey: {e}");
+            }
+
+            if let (Ok(res), Ok(dir)) = (app.path().resource_dir(), data_dir(&handle)) {
+                app.state::<daemon::Daemon>().supervise(&res, daemon_port(&dir));
             }
 
             // Installed builds on Windows start at logon; dev builds never touch autostart.
@@ -179,7 +205,10 @@ pub fn run() {
             let menu = Menu::with_items(app, &[&search, &quit])?;
             let mut tray = TrayIconBuilder::new().tooltip("local-search").menu(&menu).on_menu_event(|app, e| match e.id.as_ref() {
                 "show" => show(app),
-                "quit" => app.exit(0),
+                "quit" => {
+                    app.state::<daemon::Daemon>().stop();
+                    app.exit(0)
+                }
                 _ => {}
             });
             if let Some(icon) = app.default_window_icon() {
@@ -187,8 +216,8 @@ pub fn run() {
             }
             tray.build(app)?;
 
-            // In dev, show the window right away so there is something to look at.
-            if cfg!(debug_assertions) {
+            // Started by the user (or by the installer), not by logon: show the window.
+            if !std::env::args().any(|a| a == HIDDEN_ARG) {
                 show(&handle);
             }
             Ok(())

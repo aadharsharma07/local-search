@@ -1,4 +1,7 @@
-# Setup and measuring (any Windows PC)
+# Developer setup and measuring (any Windows PC)
+
+**Only want to use it? Install the app instead: see the [README](../README.md#install).** This page is
+for running from the repo, changing the code and measuring quality.
 
 These steps work on any Windows 10/11 PC, with or without a GPU. `pnpm lsd setup` adapts the models
 to the machine. Nothing about a PC or its files goes into the repo: reports, the private test set,
@@ -90,9 +93,9 @@ it runs). Past 5 MB it is moved to `daemon.log.old` at the next logon. `pnpm lsd
 undoes the startup script. `/status` on the API reports the tier, any pause (GPU or battery) and the
 indexing progress.
 
-**Popup:** the **popup build** workflow on GitHub Actions produces the installer artifact
-`local-search-popup-windows` (`gh run download <run> -n local-search-popup-windows`). It isn't
-signed, so Windows shows "Windows protected your PC": **More info → Run anyway**. Alt+Space opens
+**Popup:** install the app (see the [README](../README.md#install)). If a daemon from the repo is
+already running, the app uses that one instead of its own; the first time the app runs its own
+daemon it removes the startup script. The installer isn't signed, so Windows shows "Windows protected your PC": **More info → Run anyway**. Alt+Space opens
 it; if that clashes with another app, set `hotkey:` (for example `Ctrl+Alt+Space`) in
 `%USERPROFILE%\.local-search\config.yaml`, restart the daemon, and restart the popup from the Start
 menu. Enter opens a result, Ctrl+Enter shows it in Explorer, Shift+Enter searches harder.

@@ -1,0 +1,13 @@
+{
+  "bundle": {
+    "resources": {
+      "../../dist-runtime/": "runtime/"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "installer-hooks.nsh"
+      }
+    }
+  }
+}

@@ -11,6 +11,7 @@ import { deepSearch, IdleLoader, loadExpander, loadReranker, openOrganizer } fro
 import { detectHardware, formatHardware, getSharedLlama } from "./hardware.ts";
 import { modelUris, pickTier, resolveModels, TIER_NAMES, TIER_SUMMARY, TIERS, type ResolvedModels, type Tier } from "./models.ts";
 import { chooseTier, doctor, formatBytes, formatCheck, modelsToFetch, SETUP_DONE } from "./setup.ts";
+import { organizeHook, runApp } from "./app.ts";
 import { organize } from "./enrich/organize.ts";
 import { installStartup, removeStartup } from "./startup.ts";
 import { Indexer, startServer, writeToken } from "./serve.ts";
@@ -179,6 +180,7 @@ async function main() {
       tier: { type: "string" },
       yes: { type: "boolean", short: "y", default: false },
       json: { type: "boolean", default: false },
+      "parent-pid": { type: "string" },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -194,6 +196,8 @@ async function main() {
     else throw new Error("Usage: lsd startup install|remove");
     return;
   }
+
+  if (cmd === "app") return runApp({ parentPid: Number(values["parent-pid"]) || undefined });
 
   if (cmd === "setup") return setup(values);
 
@@ -394,21 +398,7 @@ async function main() {
     const organizerLoader = organizerUri ? new IdleLoader(() => openOrganizer(modelsDir, organizerUri)) : null;
     const afterIndex =
       values.embedder !== "hash"
-        ? async (shouldStop: () => Promise<boolean>) => {
-            try {
-              const r = await organize({
-                db,
-                embedder,
-                model: organizerUri ?? "none",
-                organizer: organizerLoader ? () => organizerLoader.get() : null,
-                shouldStop,
-                log,
-              });
-              if (r.stopped) log("organize: paused (GPU busy or on battery)");
-            } catch (e) {
-              log(`organize error: ${(e as Error).message}`);
-            }
-          }
+        ? organizeHook({ db, embedder, uri: organizerUri, loader: organizerLoader, log })
         : undefined;
     const indexer = new Indexer({
       db,

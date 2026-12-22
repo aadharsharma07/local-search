@@ -27,13 +27,14 @@ Files open, and thumbnails load, only from the folders the daemon indexes (`GET 
 Rust is needed once: `winget install Rustlang.Rustup` (it uses the Visual Studio Build Tools from
 [docs/SETUP.md](../docs/SETUP.md)); WebView2 ships with Windows 11.
 
-The popup talks to the daemon that is already running (`lsd startup install`, or `pnpm lsd serve`
-in a terminal). Quit the installed popup from its tray icon first (it is single-instance and uses
+The installed app starts its own daemon (`src-tauri/src/daemon.rs`, `lsd app`). A dev build has none,
+so run one: `pnpm lsd serve` in a terminal. If a daemon already has the port, both use that one. Quit the installed popup from its tray icon first (it is single-instance and uses
 the same hotkey), then:
 
 ```powershell
 pnpm --filter @local-search/ui tauri dev     # the window shows at start in dev
 ```
 
-The Windows installer is built by CI: Actions → **popup build** → artifact
-`local-search-popup-windows`.
+The Windows installer is built by CI (Actions → **installer** → artifact `local-search-setup`). To
+build it yourself: `node scripts/build-runtime.mjs`, then `pnpm --filter @local-search/ui tauri
+build --config src-tauri/tauri.release.conf.json`.

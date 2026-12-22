@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { watch, writeFileSync, type FSWatcher } from "node:fs";
+import { existsSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { constants, setPriority } from "node:os";
 import { join } from "node:path";
@@ -86,12 +86,28 @@ export class Indexer {
 
   constructor(private o: IndexerOptions) {}
 
+  /** Index different folders from now on. */
+  setRoots(roots: string[]) {
+    this.o.cfg.roots = roots;
+    if (!this.timers.length) return; // not started yet
+    this.watchRoots();
+    void this.run();
+  }
+
   start() {
     try {
       setPriority(process.pid, constants.priority.PRIORITY_BELOW_NORMAL);
     } catch {
       /* not permitted: keep normal priority */
     }
+    this.watchRoots();
+    this.timers.push(setInterval(() => void this.run(), this.o.rescanMs ?? 3_600_000));
+    void this.run();
+  }
+
+  private watchRoots() {
+    for (const w of this.watchers) w.close();
+    this.watchers = [];
     let debounce: NodeJS.Timeout | undefined;
     for (const root of this.o.cfg.roots) {
       try {
@@ -105,8 +121,6 @@ export class Indexer {
         /* missing root: the periodic rescan picks it up when it appears */
       }
     }
-    this.timers.push(setInterval(() => void this.run(), this.o.rescanMs ?? 3_600_000));
-    void this.run();
   }
 
   stop() {
@@ -188,6 +202,8 @@ export interface ServeOptions {
   popup?: { roots: string[]; hotkey: string };
   /** Model tier in use, reported by /status. */
   tier?: string;
+  /** First-run setup and folder choice, when running as the installed app. */
+  setup?: { state: () => import("./app.ts").SetupState; defaults: () => string[]; apply: (roots: unknown) => void };
 }
 
 /**
@@ -226,6 +242,8 @@ function readJson(req: IncomingMessage, limit = 4096): Promise<unknown> {
  *   GET  /status                           file counts and indexer state
  *   GET  /config                           roots and hotkey, for the popup
  *   POST /reindex                          start a scan-and-index pass
+ *   GET  /setup                            first-run state and folders (installed app only)
+ *   POST /setup {roots}                    choose folders; the first call also starts setup
  */
 export function startServer(o: ServeOptions): Promise<{ server: Server; port: number }> {
   const server = createServer(async (req, res) => {
@@ -278,10 +296,25 @@ export function startServer(o: ServeOptions): Promise<{ server: Server; port: nu
           ...(ix && ix.state !== "idle" ? { progress: ix.progress } : {}),
           ...(o.tier ? { tier: o.tier } : {}),
           deep: !!o.deep,
+          ...(o.setup ? { setup: o.setup.state() } : {}),
         });
       }
       if (req.method === "GET" && url.pathname === "/config") {
         return send(200, o.popup ?? { roots: [], hotkey: "Alt+Space" });
+      }
+      if (o.setup && url.pathname === "/setup") {
+        if (req.method === "GET") {
+          const defaults = o.setup.defaults().filter((r) => existsSync(r));
+          return send(200, { ...o.setup.state(), roots: o.popup?.roots ?? [], defaults });
+        }
+        if (req.method === "POST") {
+          try {
+            o.setup.apply(((await readJson(req, 64_000)) as { roots?: unknown } | null)?.roots);
+          } catch (e) {
+            return send(400, { error: (e as Error).message });
+          }
+          return send(204, null);
+        }
       }
       if (req.method === "POST" && url.pathname === "/reindex") {
         void o.indexer?.run();
@@ -292,12 +325,11 @@ export function startServer(o: ServeOptions): Promise<{ server: Server; port: nu
       return send(500, { error: (e as Error).message });
     }
   });
-  return new Promise((resolve) => server.listen(o.port, "127.0.0.1", () => resolve({ server, port: (server.address() as { port: number }).port })));
+  return new Promise((resolve, reject) => server.once("error", reject).listen(o.port, "127.0.0.1", () => resolve({ server, port: (server.address() as { port: number }).port })));
 }
 
 /** A fresh random token, written where local clients (the popup) can read it. */
-export function writeToken(dir = DATA_DIR): string {
-  const token = randomBytes(24).toString("hex");
+export function writeToken(dir = DATA_DIR, token = randomBytes(24).toString("hex")): string {
   writeFileSync(join(dir, "token"), token, { mode: 0o600 });
   return token;
 }

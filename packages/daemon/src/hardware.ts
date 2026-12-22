@@ -37,12 +37,14 @@ export function getSharedLlama(mode: GpuMode = shared?.mode ?? "auto"): Promise<
   const state: { mode: GpuMode; llama: Promise<Llama>; gpuError?: string } = { mode, llama: null as never };
   state.llama = (async () => {
     const { getLlama } = await import("node-llama-cpp");
-    if (mode === "cpu") return getLlama({ gpu: false });
+    // The installed app never compiles or downloads llama.cpp: it uses the binaries it came with.
+    const fixed = process.env.LSD_PACKAGED ? ({ build: "never", skipDownload: true } as const) : {};
+    if (mode === "cpu") return getLlama({ gpu: false, ...fixed });
     try {
-      return await getLlama({ gpu: "auto" });
+      return await getLlama({ gpu: "auto", ...fixed });
     } catch (e) {
       state.gpuError = (e as Error).message;
-      return getLlama({ gpu: false });
+      return getLlama({ gpu: false, ...fixed });
     }
   })();
   shared = state;

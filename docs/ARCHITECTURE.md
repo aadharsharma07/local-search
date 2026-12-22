@@ -78,6 +78,7 @@ sent as `Authorization: Bearer <token>`. The popup (`ui/`) is its only client.
 | Visit 2 (done) | Sprint 3 run on Windows; sideways-text OCR fix; stress-test set; recommendations in [DECISIONS.md](DECISIONS.md) |
 | Sprint 4 (done) | Spelling variants; `lsd bench --deep`; receipt fields and a category tree from a background organize job (`lsd organize`); amount matching; more generated searches |
 | Sprint 5 (done) | Any Windows PC: hardware profile, model tiers, `lsd setup` and `lsd hardware`, battery pause, log rotation |
+| Sprint 6 (done) | Installer for everyone: bundled Node, Python and OCR; the popup starts and restarts the daemon; first-run setup and folder choice in the window; releases from tags |
 | Next | Grow the hand-written test set; see the results in [DECISIONS.md](DECISIONS.md) |
 
 ## Development model

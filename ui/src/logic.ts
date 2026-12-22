@@ -33,6 +33,23 @@ export interface Status {
   files: Record<string, number>;
   indexer: "idle" | "scanning" | "indexing" | "paused" | "off";
   deep: boolean;
+  pausedFor?: "gpu" | "battery";
+  setup?: SetupState;
+}
+
+/** First-run state from the installed app's daemon (packages/daemon/src/app.ts). */
+export interface SetupState {
+  phase: "welcome" | "starting" | "downloading" | "ready";
+  done: number;
+  total: number;
+  problem: string | null;
+  extras: { left: number; done: number; total: number } | null;
+}
+
+export interface SetupInfo extends SetupState {
+  /** Folders in use, and the usual ones that exist on this PC. */
+  roots: string[];
+  defaults: string[];
 }
 
 export type Action = "open" | "open_folder" | "none";
@@ -96,6 +113,14 @@ export class Api {
 
   config(): Promise<{ roots: string[]; hotkey: string }> {
     return this.call("/config");
+  }
+
+  setup(): Promise<SetupInfo> {
+    return this.call("/setup");
+  }
+
+  chooseFolders(roots: string[]): Promise<null> {
+    return this.call("/setup", { method: "POST", body: JSON.stringify({ roots }) });
   }
 
   feedback(queryId: number, fileId: number, action: Action, rank: number | null): Promise<null> {
@@ -195,12 +220,31 @@ export function statusLine(s: Status): string {
   const ready = n("indexed") + n("enriched");
   const queued = n("queued") + n("discovered") + n("extracting") + n("stale");
   const doing =
-    s.indexer === "paused" ? "indexing paused while the GPU is busy"
+    s.indexer === "paused" ? (s.pausedFor === "battery" ? "indexing paused on battery" : "indexing paused while the GPU is busy")
     : s.indexer === "indexing" ? `indexing · ${queued} to go`
     : s.indexer === "scanning" ? "scanning folders"
+    : s.indexer === "off" ? "starting…"
     : queued ? `${queued} waiting`
     : "up to date";
-  return `${ready.toLocaleString("en-US")} files · ${doing}`;
+  const x = s.setup?.extras;
+  const extra = x ? ` · downloading extras${x.total ? ` ${percent(x.done, x.total)}%` : ""}` : "";
+  return `${ready.toLocaleString("en-US")} ${ready === 1 ? "file" : "files"} · ${doing}${extra}`;
+}
+
+export function percent(done: number, total: number): number {
+  return total > 0 ? Math.min(100, Math.floor((done / total) * 100)) : 0;
+}
+
+/** What the getting-ready screen says. */
+export function setupLine(s: SetupState): string {
+  if (s.problem) return s.problem;
+  if (s.phase === "downloading") return s.total ? `Downloading the search model · ${formatSize(s.done)} of ${formatSize(s.total)}` : "Downloading the search model…";
+  return "Starting…";
+}
+
+/** Last part of a folder path, for display. */
+export function folderName(path: string): string {
+  return path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
 }
 
 /** Short type label for the icon tile. */

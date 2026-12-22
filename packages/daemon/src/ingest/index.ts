@@ -124,6 +124,20 @@ export async function scan(db: DB, opts: ScanOptions): Promise<ScanResult> {
   return res;
 }
 
+/**
+ * Drop files outside the given folders from search. scan() deliberately leaves them alone (a missing
+ * drive is not a deletion), so this runs only when the user removes a folder. Adding the folder back
+ * restores them without re-indexing.
+ */
+export function forgetOutside(db: DB, roots: string[], now = Date.now()): number {
+  const keep = roots.map((r) => nfc(r)).map((r) => (r.endsWith(sep) ? r : r + sep));
+  const live = db.prepare("SELECT id, path FROM files WHERE deleted_at IS NULL").all() as { id: number; path: string }[];
+  const tomb = db.prepare("UPDATE files SET deleted_at = ?, state = 'tombstoned' WHERE id = ?");
+  const gone = live.filter((f) => !keep.some((r) => f.path.startsWith(r)));
+  db.transaction(() => gone.forEach((f) => tomb.run(now, f.id)))();
+  return gone.length;
+}
+
 export function sha256File(path: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const h = createHash("sha256");

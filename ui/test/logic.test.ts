@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Api, formatDate, formatSize, highlight, Session, statusLine, typeLabel, type Fetch, type HitFile } from "../src/logic.ts";
+import { Api, formatDate, formatSize, highlight, Session, statusLine, typeLabel, type Fetch, type HitFile, folderName, percent, setupLine } from "../src/logic.ts";
 
 const file = (id: number, name = `f${id}.pdf`): HitFile => ({
   id, path: `C:\\Users\\me\\Documents\\${name}`, name, folder: "C:\\Users\\me\\Documents", kind: "document", ext: ".pdf", mtime: 0, size: 10,
@@ -156,5 +156,26 @@ describe("display helpers", () => {
   it("labels file types", () => {
     expect(typeLabel(file(1))).toBe("PDF");
     expect(typeLabel({ ...file(1), ext: "", kind: "image" })).toBe("IMA");
+  });
+});
+
+describe("installed app setup", () => {
+  const s = { phase: "downloading" as const, done: 0, total: 0, problem: null, extras: null };
+  it("describes getting ready in plain words", () => {
+    expect(setupLine({ ...s, done: 50 * 1024 ** 2, total: 100 * 1024 ** 2 })).toBe("Downloading the search model · 50 MB of 100 MB");
+    expect(setupLine({ ...s, problem: "No internet connection." })).toBe("No internet connection.");
+    expect(setupLine({ ...s, phase: "starting" })).toBe("Starting…");
+    expect(percent(1, 0)).toBe(0);
+  });
+  it("shows background downloads and the pause reason", () => {
+    expect(statusLine({ files: { indexed: 2 }, indexer: "idle", deep: false, setup: { ...s, phase: "ready", extras: { left: 2, done: 1, total: 4 } } })).toBe("2 files · up to date · downloading extras 25%");
+    expect(statusLine({ files: {}, indexer: "paused", pausedFor: "battery", deep: false })).toContain("on battery");
+  });
+  it("does not claim to be up to date before indexing starts", () => {
+    expect(statusLine({ files: {}, indexer: "off", deep: false })).toBe("0 files · starting…");
+  });
+  it("names folders", () => {
+    expect(folderName("C:\\Users\\me\\Documents\\")).toBe("Documents");
+    expect(folderName("D:\\")).toBe("D:");
   });
 });

@@ -126,5 +126,5 @@ export const SETUP_DONE = (startupFile: string | null) =>
     "Done.",
     startupFile ? `  The daemon starts at your next logon (or now: pnpm lsd serve).` : "  Start the daemon with: pnpm lsd serve",
     `  Settings: ${CONFIG_PATH}`,
-    "  Popup: install it from the popup build artifact (docs/SETUP.md, section 3), then press Alt+Space.",
+    "  Popup: install the app (see README.md), then press Alt+Space.",
   ].join("\n");

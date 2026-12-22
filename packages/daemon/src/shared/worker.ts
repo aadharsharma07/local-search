@@ -53,7 +53,8 @@ export class WorkerClient {
   private start() {
     const proc = spawn(this.python, ["-X", "utf8", "-m", "lsworker.server"], {
       stdio: ["pipe", "pipe", "pipe"],
-      env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONWARNINGS: "ignore" },
+      windowsHide: true, // the installed app has no console, so Windows would open one for python.exe
+      env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONWARNINGS: "ignore", PYTHONNOUSERSITE: "1", PYTHONHOME: undefined, PYTHONPATH: undefined },
     });
     createInterface({ input: proc.stdout }).on("line", (line) => {
       let msg: { id: number; ok: boolean; result?: unknown; error?: string };

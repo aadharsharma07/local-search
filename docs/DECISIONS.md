@@ -236,3 +236,21 @@ and after it the dates agree on all 12. The 1.7B's cluster names are plainer ("i
 clusters only add matches. So the 1.7B is good enough for the small tiers.
 
 A real second machine hasn't been tried; the tiers were simulated on this PC.
+
+## Sprint 6: an installer for everyone
+
+Sprint 5 stopped at "a developer clones the repo". In use that failed: the popup and the daemon were
+separate programs, and when the logon script didn't run, the popup could only show a command.
+
+- **One app owns everything.** The popup starts the daemon, starts it again if it stops, and ends it
+  on quit. The daemon also ends itself if the popup disappears. The logon script is removed.
+- **Everything is in the installer:** Node, the daemon as one file, native modules, Python with the
+  worker and OCR at pinned versions, and the Visual C++ runtime. Vulkan covers NVIDIA, AMD and Intel;
+  the CUDA build is left out because it alone would double the size.
+- **Models are downloaded, not bundled.** The search model comes first, with progress, and search
+  works right after it. The optional ones follow one at a time. Downloads resume and retry.
+- **Nothing is read before the user agrees** to the folders on the first screen. Removing a folder
+  later removes its files from search at once; an unplugged drive is still not treated as removed.
+- **No signing yet,** so Windows warns on first open. A certificate costs money every year.
+- CI installs the result on a clean Windows machine, starts it, kills the daemon to see it come back,
+  updates over the running app and uninstalls it.
