@@ -48,6 +48,9 @@ run("pnpm", ["--filter", "@local-search/daemon", "deploy", "--prod", "--config.f
 const mods = join(out, "app", "node_modules");
 cpSync(join(deploy, "node_modules"), mods, { recursive: true, dereference: true });
 rm(deploy);
+// deploy marks the whole workspace as production-only, and the next pnpm command would then remove the
+// build tools (tauri, vite). A normal install puts that right.
+run("pnpm", ["install", "--frozen-lockfile", "--prefer-offline"], { shell: true });
 // Vulkan covers NVIDIA, AMD and Intel; the CUDA build alone is over 500 MB.
 for (const d of readdirSync(join(mods, "@node-llama-cpp"))) if (!["win-x64", "win-x64-vulkan"].includes(d)) rm(mods, "@node-llama-cpp", d);
 rm(mods, "node-llama-cpp", "llama", "gitRelease.bundle"); // llama.cpp sources; the rest is small and the loader reads it
