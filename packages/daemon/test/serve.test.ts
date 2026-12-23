@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { defaultPython, loadDaemonConfig } from "../src/config.ts";
 import { embeddingFingerprint, openDb } from "../src/db/index.ts";
-import { IdleLoader, parseVariants } from "../src/embed/extras.ts";
+import { IdleLoader, oneAtATime, parseVariants } from "../src/embed/extras.ts";
 import { HashEmbedder } from "../src/embed/index.ts";
 import { openedFor, recordFeedback } from "../src/search/feedback.ts";
 import { search, searchWithMeta } from "../src/search/index.ts";
@@ -38,6 +38,21 @@ describe("GPU counters", () => {
     ].join("\r\n");
     expect(parseGpuCounters(out, 100)).toBe(10);
     expect(parseGpuCounters(out, 999)).toBe(50.5);
+  });
+});
+
+describe("one at a time", () => {
+  it("queues overlapping calls and carries on after a failure", async () => {
+    let active = 0;
+    const f = oneAtATime(async (n: number) => {
+      if (++active > 1) throw new Error("No sequences left");
+      await new Promise((r) => setTimeout(r, 5));
+      active--;
+      if (n === 2) throw new Error("two");
+      return n;
+    });
+    const r = await Promise.allSettled([f(1), f(2), f(3)]);
+    expect(r.map((x) => (x.status === "fulfilled" ? x.value : (x.reason as Error).message))).toEqual([1, "two", 3]);
   });
 });
 

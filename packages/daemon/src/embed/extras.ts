@@ -61,6 +61,16 @@ export class IdleLoader<T> {
   }
 }
 
+/** Makes calls wait their turn. The expander has room for one prompt at a time, and people press Shift+Enter twice. */
+export function oneAtATime<A extends unknown[], R>(fn: (...a: A) => Promise<R>): (...a: A) => Promise<R> {
+  let last: Promise<unknown> = Promise.resolve();
+  return (...a) => {
+    const run = last.then(() => fn(...a));
+    last = run.catch(() => {}); // a failure must not block the next call
+    return run;
+  };
+}
+
 /** Cross-encoder reranker: scores (query, snippet) pairs. */
 export async function openReranker(modelsDir: string): Promise<Loaded<RerankFn>> {
   const model = await loadModel(RERANKER_URI, modelsDir);
@@ -98,7 +108,7 @@ export async function openExpander(modelsDir: string): Promise<Loaded<ExpandFn>>
   const model = await loadModel(EXPANSION_URI, modelsDir);
   const ctx = await model.createContext({ contextSize: 1024 });
   return {
-    value: async (q) => {
+    value: oneAtATime(async (q: string) => {
       const session = new LlamaChatSession({ contextSequence: ctx.getSequence() });
       try {
         const out = await session.prompt(
@@ -109,7 +119,7 @@ export async function openExpander(modelsDir: string): Promise<Loaded<ExpandFn>>
       } finally {
         session.dispose({ disposeSequence: true });
       }
-    },
+    }),
     dispose: async () => {
       await ctx.dispose();
       await model.dispose();
