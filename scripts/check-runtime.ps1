@@ -68,3 +68,4 @@ try {
   Start-Sleep -Milliseconds 500
   Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
 }
+exit 0 # reached only when nothing threw; otherwise CI sees taskkill's own exit code

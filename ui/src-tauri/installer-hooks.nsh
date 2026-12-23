@@ -1,6 +1,8 @@
-; The daemon keeps its own files open, so stop it (and its Python worker) before replacing or
-; removing them. The app itself is closed by Tauri's installer.
+; Close the app, then its daemon (and the Python worker), before replacing or removing their files.
+; The app goes first: while it runs, it would start the daemon again.
 !macro NSIS_HOOK_PREINSTALL
+  nsExec::Exec 'taskkill /F /IM local-search-popup.exe'
+  Pop $0
   nsExec::Exec 'taskkill /F /T /IM local-search-daemon.exe'
   Pop $0
   Sleep 500
@@ -9,6 +11,8 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  nsExec::Exec 'taskkill /F /IM local-search-popup.exe'
+  Pop $0
   nsExec::Exec 'taskkill /F /T /IM local-search-daemon.exe'
   Pop $0
   Sleep 500
