@@ -1,6 +1,7 @@
 {
   "name": "@local-search/fieldkit",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p .",

@@ -1,0 +1,4 @@
+# Line-ending changes would corrupt these
+*.pdf binary
+*.docx binary
+*.png binary

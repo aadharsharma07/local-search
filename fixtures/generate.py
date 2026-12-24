@@ -2,6 +2,7 @@
 
 Run from the repo root with the worker venv:
     worker/.venv/bin/python fixtures/generate.py
+(needs the worker's dev extra, which has the PDF writer)
 
 Output goes to fixtures/corpus/ (committed). Re-running is deterministic.
 """
@@ -15,8 +16,8 @@ import time
 from pathlib import Path
 
 import docx
-import pymupdf as fitz
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from reportlab.pdfgen.canvas import Canvas
 
 ROOT = Path(__file__).parent / "corpus"
 FIXED_DT = datetime.datetime(2024, 4, 22, 12, 0, 0)
@@ -27,16 +28,27 @@ def font(size: int) -> ImageFont.ImageFont:
     return ImageFont.load_default(size=size)
 
 
-def text_pdf(path: Path, lines: list[str], meta_date: str) -> None:
-    doc = fitz.open()
-    page = doc.new_page()
-    y = 72
-    for line in lines:
-        page.insert_text((72, y), line, fontsize=11)
-        y += 18
-    doc.set_metadata({"creationDate": meta_date, "modDate": meta_date, "producer": "fixtures"})
+PAGE = (595, 842)  # A4 in points
+
+
+def new_pdf(path: Path, size: tuple[int, int] = PAGE) -> Canvas:
     path.parent.mkdir(parents=True, exist_ok=True)
-    doc.save(path, garbage=4, deflate=True, no_new_id=True)
+    return Canvas(str(path), pagesize=size, invariant=1)  # invariant: same bytes every run
+
+
+def draw_lines(c: Canvas, lines: list[tuple[int, int, str]]) -> None:
+    """(distance from the top, font size, text) per line, then end the page."""
+    for y, size, text in lines:
+        c.setFont("Helvetica", size)
+        c.drawString(72, PAGE[1] - y, text)
+    c.showPage()
+
+
+def text_pdf(path: Path, lines: list[str], meta_date: str) -> None:
+    c = new_pdf(path)
+    c.setSubject(meta_date)  # keeps same-text PDFs with different dates apart
+    draw_lines(c, [(72 + 18 * i, 11, line) for i, line in enumerate(lines)])
+    c.save()
 
 
 def text_image(lines: list[str], size=(1100, 700), scan=False) -> Image.Image:
@@ -55,15 +67,10 @@ def text_image(lines: list[str], size=(1100, 700), scan=False) -> Image.Image:
 
 def scanned_pdf(path: Path, lines: list[str]) -> None:
     img = text_image(lines, size=(1275, 1650), scan=True)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".png")
-    img.save(tmp)
-    doc = fitz.open()
-    page = doc.new_page(width=612, height=792)
-    page.insert_image(page.rect, filename=str(tmp))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    doc.save(path, garbage=4, deflate=True, no_new_id=True)
-    tmp.unlink()
+    c = new_pdf(path, (612, 792))
+    c.drawInlineImage(img, 0, 0, 612, 792)
+    c.showPage()
+    c.save()
 
 
 def write(path: Path, data: str | bytes) -> None:
@@ -168,16 +175,18 @@ def main() -> None:
 
     # 8. Lease (text PDF, two pages)
     p = ROOT / "Documents/Housing/lease.pdf"
-    doc = fitz.open()
-    pg = doc.new_page()
-    pg.insert_text((72, 72), "RESIDENTIAL TENANCY AGREEMENT", fontsize=14)
-    pg.insert_text((72, 100), "Landlord: Cedar Court Properties. Tenant: A. Customer.", fontsize=11)
-    pg.insert_text((72, 118), "Premises: Unit 3B, 77 Fake Street, Waterloo ON", fontsize=11)
-    pg.insert_text((72, 136), "Term: September 1, 2022 to August 31, 2023.", fontsize=11)
-    pg2 = doc.new_page()
-    pg2.insert_text((72, 72), "Rent: $1,650 per month, due on the first day of each month.", fontsize=11)
-    pg2.insert_text((72, 90), "Security deposit: $1,650. Pets allowed with written consent.", fontsize=11)
-    doc.save(_mk(p), garbage=4, deflate=True, no_new_id=True)
+    c = new_pdf(p)
+    draw_lines(c, [
+        (72, 14, "RESIDENTIAL TENANCY AGREEMENT"),
+        (100, 11, "Landlord: Cedar Court Properties. Tenant: A. Customer."),
+        (118, 11, "Premises: Unit 3B, 77 Fake Street, Waterloo ON"),
+        (136, 11, "Term: September 1, 2022 to August 31, 2023."),
+    ])
+    draw_lines(c, [
+        (72, 11, "Rent: $1,650 per month, due on the first day of each month."),
+        (90, 11, "Security deposit: $1,650. Pets allowed with written consent."),
+    ])
+    c.save()
     files["Documents/Housing/lease.pdf"] = "2022-08-15"
 
     # 9. Markdown lecture notes

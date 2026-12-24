@@ -25,6 +25,13 @@ try {
   if ("$ans" -notmatch '"ok": ?true' -or "$ans" -notmatch 'rapidocr') { throw "worker: $ans" }
   "worker ok: $ans"
 
+  $pdf = Join-Path $PSScriptRoot '..\fixtures\corpus\Documents\Housing\lease.pdf' | Resolve-Path
+  $req = @{ id = 2; op = 'extract'; path = $pdf.Path } | ConvertTo-Json -Compress
+  $ans = $req | & "$Runtime\python\python.exe" -X utf8 -m lsworker.server
+  if ("$ans" -notmatch '1,650 per month') { throw "PDF: $ans" }
+  'PDF ok'
+  foreach ($f in 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt') { if (-not (Test-Path "$Runtime\$f")) { throw "$f is missing" } }
+
   # llama.cpp loads (CPU at least) and a tier is picked.
   $hw = & "$Runtime\local-search-daemon.exe" "$Runtime\app\lsd.mjs" hardware
   if ($LASTEXITCODE -ne 0) { throw "hardware: $hw" }

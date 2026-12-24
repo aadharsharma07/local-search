@@ -1,6 +1,7 @@
 {
   "name": "@local-search/daemon",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "bin": {
     "lsd": "./src/cli.ts"

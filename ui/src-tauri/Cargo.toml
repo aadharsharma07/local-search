@@ -3,6 +3,7 @@ name = "local-search-popup"
 version = "0.1.0"
 description = "local-search popup: a global hotkey search window for lsd serve"
 edition = "2021"
+license = "MIT"
 publish = false
 
 [lib]

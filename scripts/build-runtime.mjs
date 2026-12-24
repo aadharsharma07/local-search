@@ -5,6 +5,7 @@
 //   dist-runtime/app/lsd.mjs               the daemon, bundled to one file
 //   dist-runtime/app/node_modules          native modules (SQLite, llama.cpp for CPU and Vulkan)
 //   dist-runtime/python                    Python with the extraction worker and OCR
+//   dist-runtime/THIRD-PARTY-NOTICES.txt   licences of all of it (the build stops on GPL or AGPL)
 //
 // Needs Node 24, pnpm install done, and uv (https://docs.astral.sh/uv). Windows only.
 // --daemon-only rebuilds just app/lsd.mjs in an existing dist-runtime (seconds instead of minutes).
@@ -13,6 +14,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
+import { writeNotices } from "./licenses.mjs";
 
 if (process.platform !== "win32") throw new Error("The app is built on Windows.");
 const root = resolve(import.meta.dirname, "..");
@@ -27,7 +29,8 @@ mkdirSync(join(out, "app"), { recursive: true });
 
 console.log("1/4 daemon");
 const { build } = createRequire(join(daemon, "package.json"))("esbuild");
-await build({
+const bundle = await build({
+  metafile: true,
   entryPoints: [join(daemon, "src", "cli.ts")],
   outfile: join(out, "app", "lsd.mjs"),
   bundle: true,
@@ -82,6 +85,17 @@ for (const f of ["msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll", "vcruntime1
   copyFileSync(join(sys, f), join(out, f));
   copyFileSync(join(sys, f), join(py, f));
 }
+
+console.log("licences");
+// Packages esbuild and vite folded into our own files.
+const folded = new Set(
+  Object.keys(bundle.metafile.inputs)
+    .map((f) => /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(f.replaceAll("\\", "/"))?.[1])
+    .filter(Boolean)
+    .map((d) => resolve(d)),
+);
+folded.add(join(root, "ui", "node_modules", "@tauri-apps", "api"));
+await writeNotices({ root, out, bundledNode: [...folded] });
 
 let bytes = 0;
 let files = 0;

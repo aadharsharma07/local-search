@@ -16,6 +16,7 @@ from . import ocr
 EXTRACTOR_VERSION = "0.3.0"  # 0.2.0: image metadata page + content_date; 0.3.0: Windows OCR retries sideways text
 MIN_PAGE_CHARS = 20  # below this a PDF page is treated as scanned and OCR'd
 OCR_DPI = 200
+WORD_GAP = 0.1  # wider than this share of the line height is a space between words
 
 PDF_EXTS = {".pdf"}
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif"}
@@ -85,32 +86,85 @@ def _decode(raw: bytes) -> str:
         return raw.decode("cp1252", errors="replace")
 
 
+def _open_pdf(path: Path):
+    import pypdfium2 as pdfium
+
+    try:
+        return pdfium.PdfDocument(path)
+    except pdfium.PdfiumError as e:
+        if "password" in str(e).lower():
+            raise ValueError("encrypted PDF") from e
+        raise
+
+
+def _same_line_gap(tp, i: int, j: int) -> float | None:
+    """Space between characters i and j as a share of the line height; None on different lines."""
+    l0, b0, r0, t0 = tp.get_charbox(i, loose=True)
+    l1, b1, _r1, t1 = tp.get_charbox(j, loose=True)
+    height = min(t0 - b0, t1 - b1)
+    if height <= 0 or min(t0, t1) - max(b0, b1) < height / 2:
+        return None
+    gap = (l1 - r0) / height
+    return gap if gap > -0.5 else None  # far to the left: a new line or column
+
+
+def _pdf_text(page) -> str:
+    """Page text in reading order.
+
+    PDFium starts a new line whenever a PDF repositions its text, which some PDFs do between the
+    words of a line or even inside a word, so each break is checked against the letter positions.
+    (get_text_bounded() drops such breaks and glues the words together.)
+    """
+    import pypdfium2.raw as raw
+
+    tp = page.get_textpage()
+    try:
+        n = tp.count_chars()
+        text = tp.get_text_range() if n else ""
+        if len(text) != n:  # characters outside the BMP or unmapped: go one by one to keep the indexes
+            text = "".join(chr(raw.FPDFText_GetUnicode(tp, i)) for i in range(n))
+        out: list[str] = []
+        pos = 0
+        while (brk := text.find("\r\n", pos)) >= 0:
+            out.append(text[pos:brk])
+            pos = brk + 2
+            gap = None
+            if 0 < brk and pos < n and not text[brk - 1].isspace() and not text[pos].isspace():
+                gap = _same_line_gap(tp, brk - 1, pos)
+            out.append("\n" if gap is None else " " if gap > WORD_GAP else "")
+        out.append(text[pos:])
+    finally:
+        tp.close()
+    # PDFium marks the hyphen of a word split across two lines with U+0002 (or U+FFFE).
+    joined = "".join(out).replace("\x02", "-").replace("\ufffe", "-").replace("\x00", "")
+    # Characters outside the BMP come one UTF-16 half at a time.
+    return joined.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace").strip()
+
+
 def _pdf(path: Path, res: Result, ocr_name: str) -> None:
-    import pymupdf as fitz
-
     engine = None
-    with fitz.open(path) as doc:
-        if doc.needs_pass:
-            raise ValueError("encrypted PDF")
-        if doc.page_count == 0:
+    with _open_pdf(path) as doc:
+        if len(doc) == 0:
             raise ValueError("PDF has no readable pages")
-        for i, page in enumerate(doc, start=1):
-            text = page.get_text("text").strip()
-            if len(text) >= MIN_PAGE_CHARS:
-                res.pages.append(Page(i, text, "text"))
-                continue
-            if engine is None:
-                engine = (ocr_name != "none" and ocr.resolve(ocr_name)) or False
-            if not engine:
-                res.pages.append(Page(i, text, "text"))
-                continue
-            name, fn = engine
-            pix = page.get_pixmap(dpi=OCR_DPI)
-            from PIL import Image
-
-            img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
-            res.pages.append(Page(i, fn(img).strip(), f"ocr:{name}"))
-            res.ocr_engine = name
+        doc.init_forms()  # so filled-in form fields show up on pages that go to OCR
+        for i in range(1, len(doc) + 1):
+            page = doc[i - 1]
+            try:
+                text = _pdf_text(page)
+                if len(text) >= MIN_PAGE_CHARS:
+                    res.pages.append(Page(i, text, "text"))
+                    continue
+                if engine is None:
+                    engine = (ocr_name != "none" and ocr.resolve(ocr_name)) or False
+                if not engine:
+                    res.pages.append(Page(i, text, "text"))
+                    continue
+                name, fn = engine
+                img = page.render(scale=OCR_DPI / 72).to_pil().convert("RGB")
+                res.pages.append(Page(i, fn(img).strip(), f"ocr:{name}"))
+                res.ocr_engine = name
+            finally:
+                page.close()
 
 
 FORMAT_WORDS = {

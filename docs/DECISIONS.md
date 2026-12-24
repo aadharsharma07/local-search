@@ -254,3 +254,24 @@ separate programs, and when the logon script didn't run, the popup could only sh
 - **No signing yet,** so Windows warns on first open. A certificate costs money every year.
 - CI installs the result on a clean Windows machine, starts it, kills the daemon to see it come back,
   updates over the running app and uninstalls it.
+
+### MIT licence, so PDFium instead of PyMuPDF
+
+PyMuPDF is AGPL, and its terms would have covered the whole installer. The worker now reads PDFs with
+pypdfium2 (Apache/BSD). Compared on about 220 real PDFs, 1,225 pages:
+
+- No file failed that worked before, and no page moved between "has text" and "needs OCR".
+- 99.6% of words are the same on average. Four very short files differ by more than 5%.
+- Real test set, PDFs re-extracted: hand-written searches unchanged (recall@5 100%, MRR 0.598).
+- The bundle is about 100 MB smaller, because PyMuPDF brought other packages along.
+
+PDFium needed one correction. It starts a new line whenever a PDF repositions its text, even inside a
+word, while its other text call drops those breaks and glues words together. `_pdf_text()` checks each
+break against the letter positions.
+
+The extractor version is unchanged on purpose: the text is equivalent, and a new version would make
+every install redo OCR on all its images. Existing PDFs keep the text they have.
+
+`scripts/licenses.mjs` writes `THIRD-PARTY-NOTICES.txt` into the installer and stops the build if a
+package is GPL, AGPL or has no licence. The models are not in the installer; they are downloaded under
+their own terms, and the search model (EmbeddingGemma) is under Google's Gemma terms, not MIT.

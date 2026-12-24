@@ -49,6 +49,33 @@ def test_corrupt_pdf_fails_cleanly():
     assert r.error
 
 
+def test_encrypted_pdf_fails_cleanly(tmp_path):
+    canvas = pytest.importorskip("reportlab.pdfgen.canvas")
+    path = tmp_path / "locked.pdf"
+    c = canvas.Canvas(str(path), encrypt="secret")
+    c.drawString(72, 700, "Not readable without the password")
+    c.save()
+    r = extract(path)
+    assert not r.ok and "encrypted PDF" in (r.error or "")
+
+
+def test_pdf_words_placed_one_by_one(tmp_path):
+    # Many PDFs position every word, or parts of a word, separately instead of using spaces.
+    canvas = pytest.importorskip("reportlab.pdfgen.canvas")
+    path = tmp_path / "placed.pdf"
+    c = canvas.Canvas(str(path))
+    c.setFont("Helvetica", 12)
+    x = 72.0
+    for part, gap in (("Quarterly", 4), ("rep", 0), ("ort", 4), ("for", 4), ("Hollis", 4), ("Bakery", 0)):
+        c.drawString(x, 700, part)
+        x += c.stringWidth(part, "Helvetica", 12) + gap
+    c.drawString(72, 680, "Second line")
+    c.save()
+    r = extract(path)
+    assert r.ok, r.error
+    assert r.pages[0].text == "Quarterly report for Hollis Bakery\nSecond line"
+
+
 def test_unsupported_and_missing(tmp_path):
     exe = tmp_path / "setup.exe"
     exe.write_bytes(b"MZ")

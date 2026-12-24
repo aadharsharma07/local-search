@@ -70,3 +70,10 @@ To release: set `version` in `ui/src-tauri/tauri.conf.json`, then push a matchin
 
 Never commit reports, the test set, the config or anything describing the PC's files; commit
 messages and docs give aggregate numbers only.
+
+## Licence
+
+[MIT](LICENSE). The installer also contains other open-source software; its licences are in
+`THIRD-PARTY-NOTICES.txt` in the app's `runtime` folder. The AI models are downloaded on first run
+under their own terms. The search model, EmbeddingGemma, is under the
+[Gemma Terms of Use](https://ai.google.dev/gemma/terms).
