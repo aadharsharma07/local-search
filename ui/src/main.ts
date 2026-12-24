@@ -1,12 +1,15 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   Api,
   COMMIT_IDLE_MS,
+  coveredBy,
   folderName,
   formatDate,
   formatSize,
   highlight,
+  pastedPaths,
   percent,
   Session,
   setupLine,
@@ -96,6 +99,8 @@ function button(text: string, onclick: () => void, cls = ""): HTMLButtonElement 
 /** Cover the search with a screen (setup, folders), or uncover it with null. */
 function showPanel(...content: Node[]) {
   panelOpen = content.length > 0;
+  panel.className = "";
+  document.body.classList.toggle("setup", panelOpen);
   panel.hidden = !panelOpen;
   panel.replaceChildren(...content);
   input.disabled = panelOpen;
@@ -103,64 +108,149 @@ function showPanel(...content: Node[]) {
   if (!panelOpen) input.focus();
 }
 
-/** Pick the folders to search. First run: also the welcome screen, whose button starts setup. */
+/** The folders screen on show, if any: what a drop onto the window adds to. */
+let dropTarget: { hover: (on: boolean) => void; add: (paths: string[]) => Promise<void> } | null = null;
+
+const FOLDER_ICON = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5.5A1.5 1.5 0 0 1 3.5 4h4l2 2h7A1.5 1.5 0 0 1 18 7.5v7a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 2 14.5z" fill="currentColor"/></svg>';
+
+/** Choose the folders to search. First run: also the welcome screen, whose button starts setup. */
 function foldersPanel(info: SetupInfo, first: boolean, done: () => void) {
-  const chosen = new Set(first ? info.defaults : info.roots);
-  const all = [...new Set([...info.defaults, ...info.roots])];
-  const rows = el("div", "folders");
-  const problem = el("p", "problem");
-  const go = button(first ? "Get started" : "Save", () => void save(), "primary");
-  const draw = () => {
-    rows.replaceChildren(
-      ...all.map((p) => {
-        const box = el("input", "");
-        box.type = "checkbox";
-        box.checked = chosen.has(p);
-        box.onchange = () => {
-          if (box.checked) chosen.add(p);
-          else chosen.delete(p);
-          go.disabled = !chosen.size;
-        };
-        const row = el("label", "", box, el("span", "fname", folderName(p)), el("span", "fpath", p));
-        row.title = p;
-        return row;
-      }),
-    );
-    go.disabled = !chosen.size;
+  let chosen = [...(first ? info.defaults : info.roots)];
+  let fresh: string[] = []; // just added: highlighted
+  const count = el("span", "count");
+  const rows = el("ul", "folders");
+  const suggestions = el("div", "suggestions");
+  const message = el("p", "message");
+  message.setAttribute("role", "status");
+  const say = (text: string, problem = false) => {
+    message.textContent = text;
+    message.classList.toggle("problem", problem);
   };
-  const add = button("Add a folder…", async () => {
+
+  const row = (p: string) => {
+    const icon = el("span", "ficon");
+    icon.innerHTML = FOLDER_ICON;
+    const remove = button("×", () => {
+      chosen = chosen.filter((c) => c !== p);
+      say("");
+      draw();
+      path.focus();
+    }, "remove");
+    remove.title = `Don't search ${folderName(p)}`;
+    remove.setAttribute("aria-label", remove.title);
+    const li = el("li", fresh.includes(p) ? "fresh" : "", icon, el("span", "ftext", el("span", "fname", folderName(p)), el("span", "fpath", p)), remove);
+    li.title = p;
+    return li;
+  };
+  const draw = () => {
+    count.textContent = chosen.length ? String(chosen.length) : "";
+    rows.replaceChildren(...(chosen.length ? chosen.map(row) : [el("li", "none", "No folders yet. Drop one here, or paste its path above.")]));
+    const left = info.defaults.filter((d) => !coveredBy(d, chosen));
+    suggestions.replaceChildren(...(left.length ? ["Suggested:", ...left.map((d) => button(`+ ${folderName(d)}`, () => void add([d]), "chip"))] : []));
+    suggestions.hidden = !left.length;
+    go.disabled = !chosen.length;
+  };
+
+  /** Check and add folders, however they were given. Returns whether all of them were usable. */
+  const add = async (paths: string[]): Promise<boolean> => {
+    const problems: string[] = [];
+    const added: string[] = [];
+    let ok = true;
+    for (const text of paths) {
+      const r = await api!.findFolder(text).catch(() => ({ path: undefined, problem: "Couldn't check that folder. Try again in a moment." }));
+      if (!r.path) {
+        problems.push(r.problem ?? "Couldn't add that folder.");
+        ok = false;
+        continue;
+      }
+      const p = r.path;
+      const parent = coveredBy(p, chosen);
+      if (parent) {
+        const [name, inside] = [folderName(p), folderName(parent)];
+        problems.push(
+          parent.length >= p.length ? `${name} is already in the list.` : `${name} is already searched, because it's inside ${inside}. To search only ${name}, remove ${inside} first.`,
+        );
+        continue;
+      }
+      chosen = [...chosen.filter((c) => !coveredBy(c, [p])), p]; // folders inside the new one are covered by it
+      added.push(p);
+    }
+    fresh = added;
+    draw();
+    rows.lastElementChild?.scrollIntoView({ block: "nearest" });
+    say(problems.join(" ") || (added.length === 1 ? `Added ${folderName(added[0]!)}.` : added.length ? `Added ${added.length} folders.` : ""), !ok);
+    return ok;
+  };
+
+  const path = el("input", "path");
+  path.type = "text";
+  path.placeholder = "Paste a folder path, or drop folders anywhere here";
+  path.spellcheck = false;
+  path.setAttribute("aria-label", "Folder path");
+  const addTyped = async () => {
+    if (await add([path.value])) path.value = "";
+    path.focus();
+  };
+  path.onkeydown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      void addTyped();
+    }
+  };
+  // A text box drops line breaks, so several copied paths would run together.
+  path.onpaste = (e) => {
+    const paths = pastedPaths(e.clipboardData?.getData("text") ?? "");
+    if (paths.length < 2) return;
+    e.preventDefault();
+    void add(paths);
+  };
+  const browse = button("Browse…", async () => {
     try {
       const p = await invoke<string | null>("pick_folder");
-      if (!p) return;
-      if (!all.includes(p)) all.push(p);
-      chosen.add(p);
-      draw();
+      if (p) await add([p]);
     } catch (e) {
-      problem.textContent = `Couldn't open the folder picker: ${String(e)}`;
+      say(`Couldn't open the folder picker: ${String(e)}`, true);
     }
   });
+
+  const close = () => {
+    dropTarget = null;
+    done();
+  };
+  const go = button(first ? "Get started" : "Save", () => void save(), "primary");
   const save = async () => {
+    // Don't lose a path that was pasted but not added yet.
+    if (path.value.trim() && !(await add([path.value]))) return path.focus();
     go.disabled = true;
     try {
-      await api!.chooseFolders([...chosen]);
-      await invoke("allow_roots", { roots: [...chosen] });
-      done();
+      await api!.chooseFolders(chosen);
+      await invoke("allow_roots", { roots: chosen });
+      close();
     } catch (e) {
       console.warn(e);
-      problem.textContent = "Couldn't save. Check that the folders still exist, then try again.";
+      say("Couldn't save. Check that the folders still exist, then try again.", true);
       go.disabled = false;
     }
   };
+
   draw();
-  const intro = first
-    ? [
-        el("h1", "", "Find any file by what's in it"),
-        el("p", "", "Everything stays on this PC. Pick the folders to search; the first start downloads a small search model (about 330 MB). Extras of up to 4 GB, depending on your PC, follow in the background while you search."),
-      ]
-    : [el("h1", "", "Folders to search"), el("p", "", "Files in folders you turn off disappear from search. The files themselves aren't touched.")];
-  const actions = el("div", "actions", go, add);
-  if (!first) actions.append(button("Cancel", done));
-  showPanel(...intro, rows, actions, problem);
+  const actions = el("div", "actions", el("span", "hint", first ? "Next: a one-time download of about 330 MB. Up to 4 GB more follows in the background." : "Removing a folder only removes it from search. Your files aren't touched."));
+  if (!first) actions.append(button("Cancel", close));
+  actions.append(go);
+  showPanel(
+    el("h1", "", first ? "Find any file by what's in it" : "Folders to search"),
+    el("p", "", first ? "Choose the folders to search. Everything stays on this PC." : "Files in these folders show up in search."),
+    el("div", "addrow", path, button("Add", () => void addTyped()), browse),
+    message,
+    el("div", "label", "Searching in", count),
+    rows,
+    suggestions,
+    actions,
+    el("div", "dropveil", "Drop to add"),
+  );
+  panel.classList.add("choosing");
+  dropTarget = { hover: (on) => void panel.classList.toggle("dropping", on), add: async (p) => void (await add(p)) };
+  path.focus();
 }
 
 /** Show first-run setup until searching works. Resolves once it does (at once on later runs). */
@@ -398,6 +488,10 @@ async function onShown() {
 void listen("popup://shown", () => void onShown());
 void listen("popup://blur", () => {
   if (!opening && !panelOpen) void hide();
+});
+void getCurrentWebview().onDragDropEvent(({ payload: e }) => {
+  dropTarget?.hover(e.type === "enter" || e.type === "over");
+  if (e.type === "drop") void dropTarget?.add(e.paths);
 });
 settings.onclick = async () => {
   if (!api || panelOpen) return;

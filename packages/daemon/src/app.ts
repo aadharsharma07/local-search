@@ -4,7 +4,8 @@
 
 import { randomBytes } from "node:crypto";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, rmSync, statSync } from "node:fs";
-import { isAbsolute, join, normalize } from "node:path";
+import { homedir } from "node:os";
+import { basename, isAbsolute, join, normalize, resolve } from "node:path";
 import { CONFIG_PATH, DATA_DIR, defaultPython, defaultRoots, loadDaemonConfig, writeAppConfig, type DaemonConfig } from "./config.ts";
 import { openDb, type DB } from "./db/index.ts";
 import { deepSearch, IdleLoader, loadExpander, loadReranker, openOrganizer } from "./embed/extras.ts";
@@ -72,6 +73,31 @@ export function checkRoots(input: unknown, current: string[] = []): string[] {
   }
   if (!out.length) throw new Error("choose at least one folder");
   return out;
+}
+
+/**
+ * A folder the user typed, pasted or dropped. Accepts what people paste: quotes (Explorer's "Copy as
+ * path"), forward slashes, ~ and %USERPROFILE%. Returns the clean path, or a problem in plain words.
+ */
+export function findFolder(input: unknown): { path: string } | { problem: string } {
+  const text = (typeof input === "string" ? input : "").trim().replace(/^"(.*)"$/, "$1").trim();
+  if (!text) return { problem: "Type or paste a folder path first." };
+  const full = text
+    .replace(/%([^%]+)%/g, (all, name: string) => process.env[name] ?? all)
+    .replace(/^~(?=$|[\\/])/, () => homedir());
+  // "C:" alone means the current folder on C: to Windows; people mean the drive.
+  const path = /^[a-z]:$/i.test(full) ? `${full}\\` : full;
+  if (!isAbsolute(path) || (process.platform === "win32" && !/^([a-z]:[\\/]|[\\/]{2})/i.test(path))) {
+    return { problem: `Use the full path, like ${process.platform === "win32" ? "C:\\Users\\you\\Pictures" : "/Users/you/Pictures"}.` };
+  }
+  const clean = resolve(path);
+  try {
+    if (statSync(clean).isDirectory()) return { path: clean };
+    return { problem: `${basename(clean)} is a file. Add the folder it's in instead.` };
+  } catch (e) {
+    const denied = ["EACCES", "EPERM"].includes((e as NodeJS.ErrnoException).code ?? "");
+    return { problem: denied ? `Windows won't let the app open ${clean}.` : `Can't find ${clean}. Check the spelling.` };
+  }
 }
 
 /** Download one model unless it is already there, with progress. */
@@ -162,6 +188,7 @@ export async function runApp(o: { parentPid?: number } = {}): Promise<void> {
     setup: {
       state: () => setup,
       defaults: defaultRoots,
+      find: findFolder,
       apply: (roots) => {
         const checked = checkRoots(roots, setup.phase === "welcome" ? [] : cfg.roots);
         const low = (l: string[]) => l.map((r) => normalize(r).toLowerCase());

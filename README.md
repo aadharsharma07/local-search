@@ -9,7 +9,8 @@ a second. Nothing leaves the PC. Personal project; see [docs/ARCHITECTURE.md](do
    [latest release](https://github.com/aadharsharma07/local-search/releases/latest) and open it.
    The installer isn't signed yet, so Windows may say "Windows protected your PC": click
    **More info**, then **Run anyway**.
-2. Pick the folders to search and click **Get started**. The first start downloads a small search
+2. Pick the folders to search (keep the suggested ones, drag folders in, or paste their paths) and
+   click **Get started**. The first start downloads a small search
    model (about 330 MB). You can search as soon as that is done, while your files are still being
    read.
 3. Press **Alt+Space** at any time to search. Type what you remember: "dentist receipt last

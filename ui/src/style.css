@@ -61,12 +61,43 @@ kbd { font: inherit; border: 1px solid var(--line); border-radius: 3px; padding:
 #panel h1 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
 #panel p { margin: 0 0 14px; color: var(--muted); }
 #panel p.problem { color: var(--error); }
-.folders { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 14px; }
-.folders label { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
-.folders label + label { border-top: 1px solid var(--line); }
-.fname { font-weight: 600; flex: none; }
+/* Setup and folders: no search box or footer, and the top bar moves the window. */
+#title { display: none; flex: 1; padding: 11px 18px; font-size: 12px; font-weight: 600; color: var(--muted); cursor: default; user-select: none; }
+.setup #title { display: block; }
+.setup #q, .setup footer { display: none; }
+#panel.choosing { position: relative; display: flex; flex-direction: column; overflow: hidden; padding: 18px 24px 16px; }
+.addrow { display: flex; gap: 8px; }
+.path {
+  flex: 1; min-width: 0; font: inherit; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px;
+  background: transparent; color: var(--fg); outline: none;
+}
+.path:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+#panel p.message { margin: 6px 0 8px; min-height: 19px; font-size: 12px; }
+.label { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; font-size: 12px; font-weight: 600; }
+.count { color: var(--muted); font-weight: 400; }
+.folders { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; }
+.folders li { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; }
+.folders li + li { border-top: 1px solid var(--line); }
+.folders li.fresh { background: var(--sel); }
+.folders li.none { padding: 22px; justify-content: center; color: var(--muted); }
+.ficon { flex: none; width: 20px; height: 20px; color: var(--accent); }
+.ftext { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ftext > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#panel button.remove { flex: none; width: 28px; height: 28px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; }
+#panel button.remove:hover { background: var(--tile); color: var(--error); }
+.suggestions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.suggestions[hidden] { display: none; }
+#panel button.chip { padding: 3px 10px; border-radius: 99px; font-size: 12px; background: none; }
+.dropveil {
+  position: absolute; inset: 8px; display: none; place-items: center; pointer-events: none; border: 2px dashed var(--accent); border-radius: 10px;
+  background: color-mix(in srgb, var(--bg) 88%, var(--accent)); color: var(--accent); font-size: 18px; font-weight: 600;
+}
+.dropping .dropveil { display: grid; }
+.fname { font-weight: 600; }
 .fpath { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.actions { display: flex; gap: 8px; margin-bottom: 12px; }
+.actions { display: flex; gap: 8px; align-items: center; margin-top: 14px; }
+.hint { flex: 1; font-size: 12px; color: var(--muted); }
+#panel button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #panel button, #note button {
   font: inherit; padding: 6px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--tile); color: var(--fg); cursor: pointer;
 }

@@ -119,6 +119,11 @@ export class Api {
     return this.call("/setup");
   }
 
+  /** Check a typed, pasted or dropped folder. Saves nothing. */
+  findFolder(path: string): Promise<{ path?: string; problem?: string }> {
+    return this.call("/setup/folder", { method: "POST", body: JSON.stringify({ path }) });
+  }
+
   chooseFolders(roots: string[]): Promise<null> {
     return this.call("/setup", { method: "POST", body: JSON.stringify({ roots }) });
   }
@@ -126,6 +131,17 @@ export class Api {
   feedback(queryId: number, fileId: number, action: Action, rank: number | null): Promise<null> {
     return this.call("/feedback", { method: "POST", body: JSON.stringify({ queryId, fileId, action, rank }) });
   }
+}
+
+/** The folders in pasted text: one per line, as Explorer's "Copy as path" gives them. */
+export function pastedPaths(text: string): string[] {
+  return text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+}
+
+/** The folder in `list` that already contains `path` (or is it), if any. */
+export function coveredBy(path: string, list: string[]): string | undefined {
+  const low = (p: string) => p.toLowerCase().replaceAll("/", "\\").replace(/\\*$/, "\\");
+  return list.find((r) => low(path).startsWith(low(r)));
 }
 
 /** Wait after the last keystroke before searching. */

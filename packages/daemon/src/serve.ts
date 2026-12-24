@@ -203,7 +203,13 @@ export interface ServeOptions {
   /** Model tier in use, reported by /status. */
   tier?: string;
   /** First-run setup and folder choice, when running as the installed app. */
-  setup?: { state: () => import("./app.ts").SetupState; defaults: () => string[]; apply: (roots: unknown) => void };
+  setup?: {
+    state: () => import("./app.ts").SetupState;
+    defaults: () => string[];
+    /** Check a folder before it is added to the list; nothing is saved. */
+    find: (path: unknown) => { path: string } | { problem: string };
+    apply: (roots: unknown) => void;
+  };
 }
 
 /**
@@ -301,6 +307,9 @@ export function startServer(o: ServeOptions): Promise<{ server: Server; port: nu
       }
       if (req.method === "GET" && url.pathname === "/config") {
         return send(200, o.popup ?? { roots: [], hotkey: "Alt+Space" });
+      }
+      if (o.setup && req.method === "POST" && url.pathname === "/setup/folder") {
+        return send(200, o.setup.find(((await readJson(req, 64_000)) as { path?: unknown } | null)?.path));
       }
       if (o.setup && url.pathname === "/setup") {
         if (req.method === "GET") {

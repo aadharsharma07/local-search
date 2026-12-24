@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Api, formatDate, formatSize, highlight, Session, statusLine, typeLabel, type Fetch, type HitFile, folderName, percent, setupLine } from "../src/logic.ts";
+import { Api, formatDate, formatSize, highlight, Session, statusLine, typeLabel, type Fetch, type HitFile, folderName, percent, setupLine, coveredBy, pastedPaths } from "../src/logic.ts";
 
 const file = (id: number, name = `f${id}.pdf`): HitFile => ({
   id, path: `C:\\Users\\me\\Documents\\${name}`, name, folder: "C:\\Users\\me\\Documents", kind: "document", ext: ".pdf", mtime: 0, size: 10,
@@ -174,6 +174,15 @@ describe("installed app setup", () => {
   it("does not claim to be up to date before indexing starts", () => {
     expect(statusLine({ files: {}, indexer: "off", deep: false })).toBe("0 files · starting…");
   });
+  it("splits pasted paths and spots folders that are already covered", () => {
+    expect(pastedPaths('"C:\\a b"\r\n"D:\\c"\r\n')).toEqual(['"C:\\a b"', '"D:\\c"']);
+    const list = ["C:\\Users\\me\\Pictures", "D:\\"];
+    expect(coveredBy("c:\\users\\me\\pictures\\Screenshots", list)).toBe(list[0]);
+    expect(coveredBy("C:\\Users\\me\\Pictures", list)).toBe(list[0]);
+    expect(coveredBy("C:\\Users\\me\\Pictures2", list)).toBeUndefined();
+    expect(coveredBy("D:\\x", list)).toBe("D:\\");
+  });
+
   it("names folders", () => {
     expect(folderName("C:\\Users\\me\\Documents\\")).toBe("Documents");
     expect(folderName("D:\\")).toBe("D:");

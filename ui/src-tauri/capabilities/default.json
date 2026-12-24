@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The popup window: events from Rust, nothing else. Opening files goes through the app's own commands, which only allow the indexed folders.",
+  "description": "The popup window: events from Rust (including dropped folders) and moving the window, nothing else. Opening files goes through the app's own commands, which only allow the indexed folders.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "core:window:allow-start-dragging"]
 }

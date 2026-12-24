@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkRoots, friendlyProblem, newSetupState, untilDone } from "../src/app.ts";
+import { checkRoots, findFolder, friendlyProblem, newSetupState, untilDone } from "../src/app.ts";
 import { loadDaemonConfig, writeAppConfig } from "../src/config.ts";
 import { openDb } from "../src/db/index.ts";
 import { forgetOutside, scan } from "../src/ingest/index.ts";
@@ -20,6 +20,20 @@ describe("installed app setup", () => {
     expect(() => checkRoots([join(d, "nope")])).toThrow(/not found/);
     // An unplugged drive that is already in use stays allowed.
     expect(checkRoots([join(d, "nope")], [join(d, "nope")])).toHaveLength(1);
+  });
+
+  it("finds a typed, pasted or dropped folder", () => {
+    const d = dir();
+    writeFileSync(join(d, "a.txt"), "x");
+    for (const t of [d, `"${d}"`, `  ${d}  `, d + "/", d.replaceAll("\\", "/")]) expect(findFolder(t)).toEqual({ path: d });
+    process.env.LSD_TEST_DIR = d;
+    expect(findFolder("%LSD_TEST_DIR%")).toEqual({ path: d });
+    delete process.env.LSD_TEST_DIR;
+    expect(findFolder("~")).toHaveProperty("path");
+    expect(findFolder(join(d, "a.txt"))).toEqual({ problem: "a.txt is a file. Add the folder it's in instead." });
+    expect(findFolder(join(d, "nope"))).toMatchObject({ problem: expect.stringMatching(/^Can't find/) });
+    for (const t of ["Pictures", "..\\x"]) expect(findFolder(t)).toMatchObject({ problem: expect.stringMatching(/full path/) });
+    for (const t of ["", '""', null, 3]) expect(findFolder(t)).toMatchObject({ problem: expect.stringMatching(/first/) });
   });
 
   it("saves folders without losing other settings", () => {
@@ -65,13 +79,16 @@ describe("installed app setup", () => {
       if (!Array.isArray(r)) throw new Error("roots must be a list");
       got = r;
     };
-    const o = { db: openDb(":memory:"), embedder: null, token: "t", port: 0, popup: { roots: ["r"], hotkey: "Alt+Space" }, setup: { state: () => state, defaults: () => [], apply } };
+    const o = { db: openDb(":memory:"), embedder: null, token: "t", port: 0, popup: { roots: ["r"], hotkey: "Alt+Space" }, setup: { state: () => state, defaults: () => [], find: findFolder, apply } };
     const { server, port } = await startServer(o);
     const call = (p: string, init: RequestInit = {}) => fetch(`http://127.0.0.1:${port}${p}`, { ...init, headers: { authorization: "Bearer t" } });
     expect(await (await call("/setup")).json()).toMatchObject({ phase: "welcome", roots: ["r"] });
     expect(await (await call("/status")).json()).toMatchObject({ indexer: "off", setup: { phase: "welcome" } });
     expect((await call("/search?q=hello")).status).toBe(200);
     expect((await call("/setup", { method: "POST", body: "{}" })).status).toBe(400);
+    const d = dir();
+    expect(await (await call("/setup/folder", { method: "POST", body: JSON.stringify({ path: d }) })).json()).toEqual({ path: d });
+    expect(got).toBeUndefined(); // checking a folder saves nothing
     expect((await call("/setup", { method: "POST", body: '{"roots":["x"]}' })).status).toBe(204);
     expect(got).toEqual(["x"]);
     // A second daemon on the same port fails instead of hanging.
