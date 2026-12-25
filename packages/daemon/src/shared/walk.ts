@@ -1,5 +1,6 @@
 import { lstatSync, readdirSync, type Stats } from "node:fs";
 import { extname, join } from "node:path";
+import { compileIgnore } from "./ignore.ts";
 
 export interface WalkEntry {
   path: string;
@@ -62,14 +63,14 @@ export function isProgramDir(names: string[]): boolean {
  * Walk a folder tree without following symlinks or junctions (on Windows, lstat reports
  * junctions as symbolic links). Never reads file contents. Errors are counted, not thrown.
  * Program and code-project folders (see isProgramDir) are skipped with everything under them;
- * the root itself is always walked.
+ * the root itself is always walked. `excludeDirs` is the "never search" list (see ignore.ts).
  */
 export function* walk(
   root: string,
   excludeDirs: string[],
   stats: WalkStats = emptyWalkStats(),
 ): Generator<WalkEntry, WalkStats> {
-  const exclude = new Set(excludeDirs.map((d) => d.toLowerCase()));
+  const ignore = compileIgnore(excludeDirs);
   const stack: [string, number][] = [[root, 0]];
   while (stack.length) {
     const [dir, depth] = stack.pop()!;
@@ -101,11 +102,11 @@ export function* walk(
       if (st.isDirectory()) {
         // Hidden dot-folders (.git, .claude, .vscode, .cache, ...) hold tool settings and caches,
         // never files a person searches for.
-        if (exclude.has(name.toLowerCase()) || name.startsWith("~$") || name.startsWith(".")) stats.excludedDirs++;
+        if (ignore(name, full) || name.startsWith("~$") || name.startsWith(".")) stats.excludedDirs++;
         else stack.push([full, depth + 1]);
         continue;
       }
-      if (!st.isFile() || name.startsWith("~$") || name.toLowerCase() === "desktop.ini") continue;
+      if (!st.isFile() || name.startsWith("~$") || name.toLowerCase() === "desktop.ini" || ignore(name, full)) continue;
       yield {
         path: full,
         ext: extname(name).toLowerCase(),

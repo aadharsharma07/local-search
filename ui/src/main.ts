@@ -116,8 +116,10 @@ const FOLDER_ICON = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5.5
 /** Choose the folders to search. First run: also the welcome screen, whose button starts setup. */
 function foldersPanel(info: SetupInfo, first: boolean, done: () => void) {
   let chosen = [...(first ? info.defaults : info.roots)];
+  let ignore = [...info.ignore];
   let fresh: string[] = []; // just added: highlighted
-  const count = el("span", "count");
+  /** Which list is on show: the folders to search, or what to never search. */
+  let tab: "search" | "never" = "search";
   const rows = el("ul", "folders");
   const suggestions = el("div", "suggestions");
   const message = el("p", "message");
@@ -125,6 +127,32 @@ function foldersPanel(info: SetupInfo, first: boolean, done: () => void) {
   const say = (text: string, problem = false) => {
     message.textContent = text;
     message.classList.toggle("problem", problem);
+  };
+
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const chip = (e: string) => {
+    const name = /[\\/]/.test(e) ? folderName(e) : e;
+    const x = button("×", () => {
+      ignore = ignore.filter((i) => i !== e);
+      say(`${name} can be searched again.`);
+      draw();
+      path.focus();
+    }, "remove");
+    x.title = `Allow ${name}`;
+    x.setAttribute("aria-label", x.title);
+    const c = el("span", fresh.includes(e) ? "entry fresh" : "entry", el("span", "ename", name), x);
+    c.title = e;
+    return c;
+  };
+  const neverList = () => {
+    const builtIn = (e: string) => info.ignoreDefaults.some((d) => same(d, e));
+    const mine = ignore.filter((e) => !builtIn(e));
+    const usual = ignore.filter(builtIn);
+    const group = (title: string, l: string[], empty: string) => el("li", "group", el("span", "gtitle", title), el("div", "entries", ...(l.length ? l.map(chip) : [empty])));
+    return [
+      group("Added by you", mine, "Nothing yet. Try .log, a folder name, or drop a file or folder here."),
+      group("Default", usual, "None."),
+    ];
   };
 
   const row = (p: string) => {
@@ -143,16 +171,74 @@ function foldersPanel(info: SetupInfo, first: boolean, done: () => void) {
     return li;
   };
   const draw = () => {
-    count.textContent = chosen.length ? String(chosen.length) : "";
+    const never = tab === "never";
+    tabs.replaceChildren(
+      ...(["search", "never"] as const).map((t) => {
+        const b = button(t === "search" ? "Search in" : "Never search", () => show(t), "tab");
+        b.append(el("span", "count", String(t === "search" ? chosen.length : ignore.length)));
+        b.setAttribute("role", "tab");
+        b.setAttribute("aria-selected", String(t === tab));
+        return b;
+      }),
+    );
+    path.placeholder = never ? "Type .psd, a file or folder name, or a path. You can drop things here too" : "Paste a folder path, or drop folders anywhere here";
+    path.setAttribute("aria-label", never ? "File type, name or path to never search" : "Folder path");
+    veil.textContent = never ? "Drop to never search" : "Drop to add";
+    go.disabled = !chosen.length;
+    if (never) {
+      const gone = info.ignoreDefaults.filter((d) => !ignore.some((i) => same(i, d)));
+      rows.replaceChildren(...neverList());
+      suggestions.replaceChildren(
+        "Hidden folders, programs and code projects are always skipped.",
+        ...(gone.length ? [button("Restore defaults", () => { ignore = [...ignore, ...gone]; say("Defaults restored."); draw(); }, "chip")] : []),
+      );
+      suggestions.hidden = false;
+      return;
+    }
     rows.replaceChildren(...(chosen.length ? chosen.map(row) : [el("li", "none", "No folders yet. Drop one here, or paste its path above.")]));
     const left = info.defaults.filter((d) => !coveredBy(d, chosen));
     suggestions.replaceChildren(...(left.length ? ["Suggested:", ...left.map((d) => button(`+ ${folderName(d)}`, () => void add([d]), "chip"))] : []));
     suggestions.hidden = !left.length;
-    go.disabled = !chosen.length;
+  };
+  const show = (t: typeof tab) => {
+    tab = t;
+    fresh = [];
+    path.value = "";
+    say("");
+    draw();
+    rows.scrollTop = 0;
+    path.focus();
+  };
+
+  const addIgnored = async (texts: string[]): Promise<boolean> => {
+    const problems: string[] = [];
+    const added: string[] = [];
+    let ok = true;
+    for (const text of texts) {
+      const r = await api!.checkIgnore(text).catch(() => ({ entry: undefined, problem: "Couldn't check that. Try again in a moment." }));
+      const e = r.entry;
+      // A folder chosen in the other list is always searched, so say so instead of adding a dud.
+      const inUse = e && chosen.find((c) => (/[\\/]/.test(e) ? coveredBy(c, [e]) : same(folderName(c), e)));
+      if (!e || inUse) {
+        problems.push(inUse ? `${folderName(inUse)} is in your search folders. Remove it there instead.` : (r.problem ?? "Couldn't add that."));
+        ok = false;
+      } else if (ignore.some((i) => same(i, e))) problems.push(`${e} is already in the list.`);
+      else {
+        ignore = [...ignore, e];
+        added.push(e);
+      }
+    }
+    fresh = added;
+    draw();
+    rows.scrollTop = 0;
+    const what = (e: string) => (/[\\/]/.test(e) ? folderName(e) : e.startsWith(".") ? `${e} files` : `anything named ${e}`);
+    say(problems.join(" ") || (added.length === 1 ? `Never searching ${what(added[0]!)}.` : added.length ? `Added ${added.length} entries.` : ""), !ok);
+    return ok;
   };
 
   /** Check and add folders, however they were given. Returns whether all of them were usable. */
   const add = async (paths: string[]): Promise<boolean> => {
+    if (tab === "never") return addIgnored(paths);
     const problems: string[] = [];
     const added: string[] = [];
     let ok = true;
@@ -184,9 +270,10 @@ function foldersPanel(info: SetupInfo, first: boolean, done: () => void) {
 
   const path = el("input", "path");
   path.type = "text";
-  path.placeholder = "Paste a folder path, or drop folders anywhere here";
   path.spellcheck = false;
-  path.setAttribute("aria-label", "Folder path");
+  const tabs = el("div", "tabs");
+  tabs.setAttribute("role", "tablist");
+  const veil = el("div", "dropveil");
   const addTyped = async () => {
     if (await add([path.value])) path.value = "";
     path.focus();
@@ -223,7 +310,7 @@ function foldersPanel(info: SetupInfo, first: boolean, done: () => void) {
     if (path.value.trim() && !(await add([path.value]))) return path.focus();
     go.disabled = true;
     try {
-      await api!.chooseFolders(chosen);
+      await api!.chooseFolders(chosen, ignore);
       await invoke("allow_roots", { roots: chosen });
       close();
     } catch (e) {
@@ -239,14 +326,14 @@ function foldersPanel(info: SetupInfo, first: boolean, done: () => void) {
   actions.append(go);
   showPanel(
     el("h1", "", first ? "Find any file by what's in it" : "Folders to search"),
-    el("p", "", first ? "Choose the folders to search. Everything stays on this PC." : "Files in these folders show up in search."),
+    el("p", "", first ? "Choose the folders to search. Everything stays on this PC." : "Choose where to search and what to leave out."),
+    tabs,
     el("div", "addrow", path, button("Add", () => void addTyped()), browse),
     message,
-    el("div", "label", "Searching in", count),
     rows,
     suggestions,
     actions,
-    el("div", "dropveil", "Drop to add"),
+    veil,
   );
   panel.classList.add("choosing");
   dropTarget = { hover: (on) => void panel.classList.toggle("dropping", on), add: async (p) => void (await add(p)) };

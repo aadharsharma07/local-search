@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, normalize, resolve } from "node:path";
-import { CONFIG_PATH, DATA_DIR, defaultPython, defaultRoots, loadDaemonConfig, writeAppConfig, type DaemonConfig } from "./config.ts";
+import { CONFIG_PATH, DATA_DIR, defaultPython, DEFAULT_EXCLUDES, defaultRoots, loadDaemonConfig, writeAppConfig, writeIgnore, type DaemonConfig } from "./config.ts";
 import { openDb, type DB } from "./db/index.ts";
 import { deepSearch, IdleLoader, loadExpander, loadReranker, openOrganizer } from "./embed/extras.ts";
 import { EMBEDDINGGEMMA, LlamaEmbedder, type Embedder } from "./embed/index.ts";
@@ -16,6 +16,8 @@ import { detectHardware, getSharedLlama } from "./hardware.ts";
 import { localModelPath, modelUris, resolveModels, type ResolvedModels } from "./models.ts";
 import { Indexer, startServer, writeToken, type ServeOptions } from "./serve.ts";
 import { LOG_MAX_BYTES, removeStartup } from "./startup.ts";
+import { isPathEntry } from "./shared/ignore.ts";
+import { INDEXED_KINDS, kindFor } from "./shared/kinds.ts";
 import { WorkerClient } from "./shared/worker.ts";
 
 /** What the popup shows while the app gets ready. */
@@ -80,6 +82,12 @@ export function checkRoots(input: unknown, current: string[] = []): string[] {
  * path"), forward slashes, ~ and %USERPROFILE%. Returns the clean path, or a problem in plain words.
  */
 export function findFolder(input: unknown): { path: string } | { problem: string } {
+  const r = findPath(input);
+  if ("problem" in r) return r;
+  return r.folder ? { path: r.path } : { problem: `${basename(r.path)} is a file. Add the folder it's in instead.` };
+}
+
+function findPath(input: unknown): { path: string; folder: boolean } | { problem: string } {
   const text = (typeof input === "string" ? input : "").trim().replace(/^"(.*)"$/, "$1").trim();
   if (!text) return { problem: "Type or paste a folder path first." };
   const full = text
@@ -92,12 +100,36 @@ export function findFolder(input: unknown): { path: string } | { problem: string
   }
   const clean = resolve(path);
   try {
-    if (statSync(clean).isDirectory()) return { path: clean };
-    return { problem: `${basename(clean)} is a file. Add the folder it's in instead.` };
+    return { path: clean, folder: statSync(clean).isDirectory() };
   } catch (e) {
     const denied = ["EACCES", "EPERM"].includes((e as NodeJS.ErrnoException).code ?? "");
     return { problem: denied ? `Windows won't let the app open ${clean}.` : `Can't find ${clean}. Check the spelling.` };
   }
+}
+
+/**
+ * An entry for the "never search" list as the user typed, pasted or dropped it: a file type (.psd,
+ * *.psd or psd), a name, or a full path. Returns the entry to store, or a problem in plain words.
+ */
+export function checkIgnore(input: unknown): { entry: string } | { problem: string } {
+  const text = (typeof input === "string" ? input : "").trim().replace(/^"(.*)"$/, "$1").trim();
+  if (!text) return { problem: "Type a file type, a name or a path first." };
+  if (isPathEntry(text) || /^([a-z]:|~|%)/i.test(text)) {
+    const r = findPath(text);
+    return "problem" in r ? r : { entry: r.path };
+  }
+  if (/[<>:"|?]/.test(text)) return { problem: `Names can't contain < > : " | or ?` };
+  const type = text.replace(/^\*(?=\.[^*]+$)/, ""); // *.psd means .psd
+  if (/^[.*\s]+$/.test(type)) return { problem: "That would hide everything." };
+  return { entry: INDEXED_KINDS.has(kindFor(`.${type}`)) ? `.${type}` : type };
+}
+
+/** The "never search" list sent by the popup. */
+export function checkIgnoreList(input: unknown): string[] {
+  if (!Array.isArray(input) || input.length > 1000 || input.some((e) => typeof e !== "string" || !e.trim() || /^[.*\s]+$/.test(e))) {
+    throw new Error("ignore must be a list of names, types and paths");
+  }
+  return input as string[];
 }
 
 /** Download one model unless it is already there, with progress. */
@@ -189,7 +221,10 @@ export async function runApp(o: { parentPid?: number } = {}): Promise<void> {
       state: () => setup,
       defaults: defaultRoots,
       find: findFolder,
-      apply: (roots) => {
+      ignored: () => ({ ignore: cfg.excludeDirs, ignoreDefaults: DEFAULT_EXCLUDES }),
+      checkIgnore,
+      apply: (roots, ignore) => {
+        const list = ignore === undefined ? null : checkIgnoreList(ignore);
         const checked = checkRoots(roots, setup.phase === "welcome" ? [] : cfg.roots);
         const low = (l: string[]) => l.map((r) => normalize(r).toLowerCase());
         const usual = low(defaultRoots());
@@ -197,8 +232,12 @@ export async function runApp(o: { parentPid?: number } = {}): Promise<void> {
         // The usual folders are left out of the file, so they keep following Windows if it moves them.
         writeAppConfig(same ? null : checked);
         cfg.roots = same ? defaultRoots() : checked;
+        if (list) {
+          writeIgnore(list);
+          cfg.excludeDirs = list;
+        }
         serve.popup = { roots: cfg.roots, hotkey: cfg.hotkey };
-        const gone = forgetOutside(db, cfg.roots);
+        const gone = forgetOutside(db, cfg.roots, cfg.excludeDirs);
         if (gone) log(`folders changed: ${gone} files removed from search`);
         if (setup.phase === "welcome") {
           setup.phase = gettingReady();

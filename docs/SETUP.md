@@ -101,7 +101,8 @@ it; if that clashes with another app, set `hotkey:` (for example `Ctrl+Alt+Space
 menu. Enter opens a result, Ctrl+Enter shows it in Explorer, Shift+Enter searches harder.
 
 **Config** (`%USERPROFILE%\.local-search\config.yaml`, optional): `roots` (default: Documents,
-Downloads, Desktop and Pictures, wherever Windows put them), extra `excludeDirs`, `rerank`,
+Downloads, Desktop and Pictures, wherever Windows put them), extra `excludeDirs` (never
+searched: names, `*` patterns, types like `.log`, full paths), `allow` (built-in entries to drop), `rerank`,
 `expand`, `deepSearch`, `hotkey`, `port`, `models` (`tier`: auto, gpu-large, gpu-small, cpu or
 minimal; `organizer`: a GGUF URI, or `off`), `gpuBusyPercent`, `pauseOnBattery`. Program, game and
 code-project folders are skipped automatically.

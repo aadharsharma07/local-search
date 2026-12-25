@@ -25,7 +25,10 @@ export function defaultRoots(): string[] {
 export interface DaemonConfig {
   /** Folders to index. Default: Documents, Downloads, Desktop, Pictures (wherever Windows put them). */
   roots: string[];
-  /** Folder names skipped anywhere: the built-in list plus any listed in the file. */
+  /**
+   * Never searched: names, file types and paths (see shared/ignore.ts). The built-in list, minus
+   * `allow` in the file, plus `excludeDirs` in the file.
+   */
   excludeDirs: string[];
   /** Rerank the top results with a cross-encoder (off by default; see docs/DECISIONS.md). */
   rerank: boolean;
@@ -47,6 +50,10 @@ export interface DaemonConfig {
 
 export const CONFIG_PATH = join(DATA_DIR, "config.yaml");
 
+/** Drop repeats, ignoring case; the first spelling wins. */
+const unique = (l: string[]) => [...new Map(l.map((e) => [e.toLowerCase(), e] as const).reverse()).values()].reverse();
+const without = (l: string[], drop: string[]) => l.filter((e) => !drop.some((d) => d.toLowerCase() === e.toLowerCase()));
+
 /** Load the daemon config over the defaults. A missing file means defaults. */
 export function loadDaemonConfig(path = CONFIG_PATH): DaemonConfig {
   const base: DaemonConfig = {
@@ -62,7 +69,7 @@ export function loadDaemonConfig(path = CONFIG_PATH): DaemonConfig {
     pauseOnBattery: true,
   };
   if (!existsSync(path)) return base;
-  const user = (parse(readFileSync(path, "utf8")) ?? {}) as Partial<DaemonConfig>;
+  const user = (parse(readFileSync(path, "utf8")) ?? {}) as Partial<DaemonConfig> & { allow?: string[] };
   const tier = user.models?.tier;
   if (tier !== undefined && tier !== "auto" && !TIER_NAMES.includes(tier)) {
     throw new Error(`config.yaml: models.tier must be auto or one of ${TIER_NAMES.join(", ")} (got ${tier})`);
@@ -70,7 +77,7 @@ export function loadDaemonConfig(path = CONFIG_PATH): DaemonConfig {
   const expand = (p: string) => normalize(p.replace(/^~(?=$|[\\/])/, homedir()));
   return {
     roots: user.roots?.length ? user.roots.map(expand) : base.roots,
-    excludeDirs: [...DEFAULT_EXCLUDES, ...(user.excludeDirs ?? [])],
+    excludeDirs: unique([...without(DEFAULT_EXCLUDES, (user.allow ?? []).map(String)), ...(user.excludeDirs ?? []).map(String)]),
     rerank: user.rerank ?? base.rerank,
     expand: user.expand ?? base.expand,
     port: user.port ?? base.port,
@@ -103,6 +110,18 @@ export function writeAppConfig(roots: string[] | null, path = CONFIG_PATH): void
   const doc = existsSync(path) ? parseDocument(readFileSync(path, "utf8")) : new Document({ models: { tier: "auto" } });
   if (roots) doc.set("roots", roots);
   else doc.delete("roots");
+  writeFileSync(path, String(doc));
+}
+
+/**
+ * Save the whole "never search" list as changes to the built-in one, so entries added to the
+ * built-in list in a later version still arrive.
+ */
+export function writeIgnore(list: string[], path = CONFIG_PATH): void {
+  const doc = existsSync(path) ? parseDocument(readFileSync(path, "utf8")) : new Document({});
+  const put = (key: string, l: string[]) => (l.length ? doc.set(key, l) : doc.delete(key));
+  put("excludeDirs", without(unique(list), DEFAULT_EXCLUDES));
+  put("allow", without(DEFAULT_EXCLUDES, list));
   writeFileSync(path, String(doc));
 }
 

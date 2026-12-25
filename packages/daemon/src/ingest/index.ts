@@ -4,6 +4,7 @@ import { basename, normalize as normPath, sep } from "node:path";
 import { ensureVectorTable, type DB } from "../db/index.ts";
 import type { Embedder } from "../embed/index.ts";
 import { chunkText } from "../shared/chunk.ts";
+import { compileIgnore, ignoredUnder } from "../shared/ignore.ts";
 import { INDEXED_KINDS, kindFor } from "../shared/kinds.ts";
 import { readOrigin } from "../shared/platform.ts";
 import { emptyWalkStats, walk, type WalkStats } from "../shared/walk.ts";
@@ -125,15 +126,16 @@ export async function scan(db: DB, opts: ScanOptions): Promise<ScanResult> {
 }
 
 /**
- * Drop files outside the given folders from search. scan() deliberately leaves them alone (a missing
- * drive is not a deletion), so this runs only when the user removes a folder. Adding the folder back
- * restores them without re-indexing.
+ * Drop files from search that are outside the given folders or on the "never search" list. scan()
+ * deliberately leaves files outside alone (a missing drive is not a deletion), so this runs only when
+ * the user changes either list. Undoing the change restores the files without re-indexing.
  */
-export function forgetOutside(db: DB, roots: string[], now = Date.now()): number {
+export function forgetOutside(db: DB, roots: string[], excludeDirs: string[] = [], now = Date.now()): number {
   const keep = roots.map((r) => nfc(r)).map((r) => (r.endsWith(sep) ? r : r + sep));
+  const ignore = compileIgnore(excludeDirs);
   const live = db.prepare("SELECT id, path FROM files WHERE deleted_at IS NULL").all() as { id: number; path: string }[];
   const tomb = db.prepare("UPDATE files SET deleted_at = ?, state = 'tombstoned' WHERE id = ?");
-  const gone = live.filter((f) => !keep.some((r) => f.path.startsWith(r)));
+  const gone = live.filter((f) => !keep.some((r) => f.path.startsWith(r) && !ignoredUnder(r, f.path, ignore)));
   db.transaction(() => gone.forEach((f) => tomb.run(now, f.id)))();
   return gone.length;
 }

@@ -15,7 +15,7 @@
         "label": "main",
         "title": "local-search",
         "width": 720,
-        "height": 480,
+        "height": 520,
         "center": true,
         "decorations": false,
         "resizable": false,

@@ -18,7 +18,7 @@ a second. Nothing leaves the PC. Personal project; see [docs/ARCHITECTURE.md](do
 
 There is nothing else to install or configure. It starts with Windows, keeps itself running, and
 pauses while you play games or run on battery. **Folders…** in the search window changes what is
-searched. Uninstall it from Windows Settings; tick "Delete the application data" there to remove the
+searched, and its **Never search** tab leaves out file types, names, folders or single files. Uninstall it from Windows Settings; tick "Delete the application data" there to remove the
 index and models too.
 
 It searches PDF, Word (.docx), text and image files, including text inside photos and scans.

@@ -62,7 +62,8 @@ sent as `Authorization: Bearer <token>`. The popup (`ui/`) is its only client.
   `log=1` (the popup sends that once you stop typing or open a result), and then `queryId` is set.
   `deep=1` is search harder: query expansion and rerank for this search, models loaded on demand.
 - `POST /setup/folder` `{ path }` → `{ path }` or `{ problem }` (installed app only): checks a typed,
-  pasted or dropped folder without saving it.
+  pasted or dropped folder without saving it. `POST /setup/ignore` `{ text }` → `{ entry }` or
+  `{ problem }` does the same for the never-search list (types, names, paths).
 - `POST /feedback` `{ queryId, fileId, action: "open" | "open_folder" | "none", rank }` → `204`.
   Opens for similar past searches boost those files a little (`trace.opened`).
 - `GET /status` → `{ files: { indexed, queued, … }, indexer: "idle" | "scanning" | "indexing" | "paused" | "off", deep }`

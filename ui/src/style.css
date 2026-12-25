@@ -73,8 +73,17 @@ kbd { font: inherit; border: 1px solid var(--line); border-radius: 3px; padding:
 }
 .path:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 #panel p.message { margin: 6px 0 8px; min-height: 19px; font-size: 12px; }
-.label { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; font-size: 12px; font-weight: 600; }
-.count { color: var(--muted); font-weight: 400; }
+.tabs { display: flex; gap: 18px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
+#panel button.tab { padding: 4px 0 7px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; margin-bottom: -1px; background: none; color: var(--muted); font-weight: 600; }
+#panel button.tab[aria-selected="true"] { color: var(--fg); border-color: var(--accent); }
+.count { margin-left: 6px; color: var(--muted); font-weight: 400; font-size: 12px; }
+.folders li.group { display: block; padding: 10px 12px; }
+.gtitle { display: block; margin-bottom: 6px; font-size: 12px; color: var(--muted); }
+.entries { display: flex; flex-wrap: wrap; gap: 6px; color: var(--muted); }
+.entry { display: inline-flex; align-items: center; max-width: 100%; padding-left: 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--fg); font-size: 13px; }
+.entry.fresh { background: var(--sel); border-color: var(--accent); }
+.ename { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#panel .entry button.remove { width: 24px; height: 24px; font-size: 15px; }
 .folders { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; }
 .folders li { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; }
 .folders li + li { border-top: 1px solid var(--line); }

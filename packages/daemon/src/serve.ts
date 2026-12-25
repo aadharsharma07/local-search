@@ -208,7 +208,12 @@ export interface ServeOptions {
     defaults: () => string[];
     /** Check a folder before it is added to the list; nothing is saved. */
     find: (path: unknown) => { path: string } | { problem: string };
-    apply: (roots: unknown) => void;
+    /** The "never search" list in use and the built-in one. */
+    ignored: () => { ignore: string[]; ignoreDefaults: string[] };
+    /** Check a new entry for that list; nothing is saved. */
+    checkIgnore: (text: unknown) => { entry: string } | { problem: string };
+    /** Save the folders and, when given, the whole "never search" list. */
+    apply: (roots: unknown, ignore?: unknown) => void;
   };
 }
 
@@ -311,14 +316,18 @@ export function startServer(o: ServeOptions): Promise<{ server: Server; port: nu
       if (o.setup && req.method === "POST" && url.pathname === "/setup/folder") {
         return send(200, o.setup.find(((await readJson(req, 64_000)) as { path?: unknown } | null)?.path));
       }
+      if (o.setup && req.method === "POST" && url.pathname === "/setup/ignore") {
+        return send(200, o.setup.checkIgnore(((await readJson(req, 64_000)) as { text?: unknown } | null)?.text));
+      }
       if (o.setup && url.pathname === "/setup") {
         if (req.method === "GET") {
           const defaults = o.setup.defaults().filter((r) => existsSync(r));
-          return send(200, { ...o.setup.state(), roots: o.popup?.roots ?? [], defaults });
+          return send(200, { ...o.setup.state(), roots: o.popup?.roots ?? [], defaults, ...o.setup.ignored() });
         }
         if (req.method === "POST") {
           try {
-            o.setup.apply(((await readJson(req, 64_000)) as { roots?: unknown } | null)?.roots);
+            const body = (await readJson(req, 256_000)) as { roots?: unknown; ignore?: unknown } | null;
+            o.setup.apply(body?.roots, body?.ignore);
           } catch (e) {
             return send(400, { error: (e as Error).message });
           }

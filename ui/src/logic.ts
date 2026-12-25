@@ -50,6 +50,9 @@ export interface SetupInfo extends SetupState {
   /** Folders in use, and the usual ones that exist on this PC. */
   roots: string[];
   defaults: string[];
+  /** Never searched (names, file types, paths), and the built-in part of that list. */
+  ignore: string[];
+  ignoreDefaults: string[];
 }
 
 export type Action = "open" | "open_folder" | "none";
@@ -124,8 +127,13 @@ export class Api {
     return this.call("/setup/folder", { method: "POST", body: JSON.stringify({ path }) });
   }
 
-  chooseFolders(roots: string[]): Promise<null> {
-    return this.call("/setup", { method: "POST", body: JSON.stringify({ roots }) });
+  /** Check a new "never search" entry. Saves nothing. */
+  checkIgnore(text: string): Promise<{ entry?: string; problem?: string }> {
+    return this.call("/setup/ignore", { method: "POST", body: JSON.stringify({ text }) });
+  }
+
+  chooseFolders(roots: string[], ignore: string[]): Promise<null> {
+    return this.call("/setup", { method: "POST", body: JSON.stringify({ roots, ignore }) });
   }
 
   feedback(queryId: number, fileId: number, action: Action, rank: number | null): Promise<null> {
