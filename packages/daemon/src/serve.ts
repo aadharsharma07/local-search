@@ -11,6 +11,7 @@ import { onBattery } from "./hardware.ts";
 import { processQueue, queued, scan, stateCounts } from "./ingest/index.ts";
 import { recordFeedback, type Feedback } from "./search/feedback.ts";
 import { searchWithMeta, type SearchOptions } from "./search/index.ts";
+import type { Previews } from "./shared/previews.ts";
 import type { WorkerClient } from "./shared/worker.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -200,6 +201,8 @@ export interface ServeOptions {
   deep?: () => Promise<Pick<SearchOptions, "rerank" | "expand">>;
   /** Settings the popup needs: folders it may show thumbnails from, and its shortcut. */
   popup?: { roots: string[]; hotkey: string };
+  /** Draws the small PDF pictures in the popup's results. */
+  previews?: Previews;
   /** Model tier in use, reported by /status. */
   tier?: string;
   /** First-run setup and folder choice, when running as the installed app. */
@@ -250,6 +253,7 @@ function readJson(req: IncomingMessage, limit = 4096): Promise<unknown> {
  * Localhost API. Bearer token required.
  *   GET  /search?q=&n=&log=0|1&deep=0|1   results; log=1 records the search and returns queryId
  *   POST /feedback {queryId, fileId, action: open|open_folder|none, rank}
+ *   GET  /preview?id=                      a PDF's first page as a data: URL, or null
  *   GET  /status                           file counts and indexer state
  *   GET  /config                           roots and hotkey, for the popup
  *   POST /reindex                          start a scan-and-index pass
@@ -297,6 +301,13 @@ export function startServer(o: ServeOptions): Promise<{ server: Server; port: nu
           return send(400, { error: (e as Error).message });
         }
         return send(204, null);
+      }
+      if (req.method === "GET" && url.pathname === "/preview") {
+        // By id, not path: only files in the index can be drawn.
+        const f = o.db
+          .prepare("SELECT path, mtime FROM files WHERE id = ? AND deleted_at IS NULL AND lower(ext) = '.pdf'")
+          .get(Number(url.searchParams.get("id"))) as { path: string; mtime: number } | undefined;
+        return send(200, { image: f && o.previews ? await o.previews.get(f.path, f.mtime) : null });
       }
       if (req.method === "GET" && url.pathname === "/status") {
         const ix = o.indexer;

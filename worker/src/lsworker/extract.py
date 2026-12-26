@@ -6,6 +6,7 @@ file failed and move on. Crashes and hangs are handled by the caller (timeout + 
 
 from __future__ import annotations
 
+import io
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
@@ -95,6 +96,29 @@ def _open_pdf(path: Path):
         if "password" in str(e).lower():
             raise ValueError("encrypted PDF") from e
         raise
+
+
+def pdf_preview(path: Path, size: int = 132) -> bytes:
+    """A square JPEG of the top of the first page, without its empty margins (they'd be most of it)."""
+    from PIL import Image, ImageOps
+
+    with _open_pdf(path) as doc:
+        page = doc[0]
+        try:
+            w, h = page.get_size()
+            img = page.render(scale=4 * size / max(w, h)).to_pil().convert("RGB")
+        finally:
+            page.close()
+    ink = ImageOps.invert(img.convert("L")).point(lambda v: 255 if v > 40 else 0).getbbox()
+    left, top, right, _ = ink or (0, 0, *img.size)
+    pad = size // 12
+    side = min(max(right - left + 2 * pad, img.width * 2 // 5), *img.size)
+    x = max(0, min((left + right - side) // 2, img.width - side))
+    y = max(0, min(top - pad, img.height - side))
+    img = img.crop((x, y, x + side, y + side)).resize((size, size), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=80)
+    return out.getvalue()
 
 
 def _same_line_gap(tp, i: int, j: int) -> float | None:

@@ -48,6 +48,7 @@ main { display: flex; flex-direction: column; height: 100%; border: 1px solid va
   font-size: 10px; font-weight: 600; letter-spacing: .03em; color: var(--muted); overflow: hidden;
 }
 .icon img { width: 100%; height: 100%; object-fit: cover; }
+.icon.page { border: 1px solid var(--line); }
 .body { min-width: 0; flex: 1; }
 .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .meta { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

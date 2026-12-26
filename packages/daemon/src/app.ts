@@ -18,6 +18,7 @@ import { Indexer, startServer, writeToken, type ServeOptions } from "./serve.ts"
 import { LOG_MAX_BYTES, removeStartup } from "./startup.ts";
 import { isPathEntry } from "./shared/ignore.ts";
 import { INDEXED_KINDS, kindFor } from "./shared/kinds.ts";
+import { Previews } from "./shared/previews.ts";
 import { WorkerClient } from "./shared/worker.ts";
 
 /** What the popup shows while the app gets ready. */
@@ -217,6 +218,7 @@ export async function runApp(o: { parentPid?: number } = {}): Promise<void> {
     token,
     port: cfg.port,
     popup: { roots: cfg.roots, hotkey: cfg.hotkey },
+    previews: new Previews(() => new WorkerClient(defaultPython())),
     setup: {
       state: () => setup,
       defaults: defaultRoots,

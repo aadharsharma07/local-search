@@ -3,6 +3,7 @@
 Request:  {"id": 1, "op": "extract", "path": "...", "ocr": "auto"}
           {"id": 2, "op": "engines"}
           {"id": 3, "op": "ping"}
+          {"id": 4, "op": "preview", "path": "x.pdf"}   -> {"jpeg": "<base64>" or null}
 Response: {"id": 1, "ok": true, "result": {...}} or {"id": 1, "ok": false, "error": "..."}
 
 One request at a time. Timeouts, memory caps and restarts are the caller's job.
@@ -11,12 +12,14 @@ Run with: python -m lsworker.server
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import sys
+from pathlib import Path
 
 from . import __version__, ocr
-from .extract import EXTRACTOR_VERSION, extract
+from .extract import EXTRACTOR_VERSION, extract, pdf_preview
 
 
 # Windows file attributes that mark OneDrive / cloud placeholders. Reading the contents of such a
@@ -56,6 +59,10 @@ def handle(req: dict) -> dict:
         return cloud_attrs(req["paths"])
     if op == "extract":
         return extract(req["path"], req.get("ocr", "auto")).to_json()
+    if op == "preview":
+        if cloud_attrs([req["path"]])["placeholders"]:
+            return {"jpeg": None}  # drawing it would download the file
+        return {"jpeg": base64.b64encode(pdf_preview(Path(req["path"]))).decode("ascii")}
     raise ValueError(f"unknown op {op!r}")
 
 

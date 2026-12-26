@@ -67,6 +67,8 @@ sent as `Authorization: Bearer <token>`. The popup (`ui/`) is its only client.
 - `POST /feedback` `{ queryId, fileId, action: "open" | "open_folder" | "none", rank }` → `204`.
   Opens for similar past searches boost those files a little (`trace.opened`).
 - `GET /status` → `{ files: { indexed, queued, … }, indexer: "idle" | "scanning" | "indexing" | "paused" | "off", deep }`
+- `GET /preview?id=<file id>` → `{ image }`: a PDF's first page as a small `data:` URL, or null. Drawn on
+  demand by a second worker process and kept in memory only; cloud-only files are never drawn.
 - `GET /config` → `{ roots, hotkey }`
 - `POST /reindex` → `202`
 

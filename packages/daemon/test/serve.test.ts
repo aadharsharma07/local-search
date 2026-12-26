@@ -9,6 +9,7 @@ import { HashEmbedder } from "../src/embed/index.ts";
 import { openedFor, recordFeedback } from "../src/search/feedback.ts";
 import { search, searchWithMeta } from "../src/search/index.ts";
 import { Indexer, parseGpuCounters, startServer } from "../src/serve.ts";
+import { Previews } from "../src/shared/previews.ts";
 import { WorkerClient } from "../src/shared/worker.ts";
 
 const HEAVY = !!(process.env.CI || process.env.LS_HEAVY_TESTS);
@@ -38,6 +39,48 @@ describe("GPU counters", () => {
     ].join("\r\n");
     expect(parseGpuCounters(out, 100)).toBe(10);
     expect(parseGpuCounters(out, 999)).toBe(50.5);
+  });
+});
+
+describe("PDF previews", () => {
+  const fake = (draw: (path: string) => string | null) => {
+    const log: string[] = [];
+    const worker = {
+      request: async ({ path }: { path: string }) => (log.push(path), { jpeg: draw(path) }),
+      close: () => void log.push("closed"),
+    } as unknown as WorkerClient;
+    return { log, worker };
+  };
+
+  it("draws each version of a file once, survives failures and stops when idle", async () => {
+    const { log, worker } = fake((p) => {
+      if (p === "bad") throw new Error("encrypted PDF");
+      return "QUJD";
+    });
+    const p = new Previews(() => worker, 20);
+    expect(await Promise.all([p.get("a", 1), p.get("a", 1)])).toEqual(Array(2).fill("data:image/jpeg;base64,QUJD"));
+    await p.get("a", 2);
+    expect(await p.get("bad", 1)).toBeNull();
+    expect(log).toEqual(["a", "a", "bad"]);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(log.at(-1)).toBe("closed");
+  });
+
+  it("serves only PDFs that are in the index", async () => {
+    const db = seeded();
+    const add = db.prepare("INSERT INTO files(path, size, mtime, ext, kind, state, first_seen, deleted_at) VALUES (?, 1, 0, '.pdf', 'document', 'indexed', 0, ?)");
+    const live = add.run("/n/a.pdf", null).lastInsertRowid;
+    const gone = add.run("/n/gone.pdf", 1).lastInsertRowid;
+    const txt = (db.prepare("SELECT id FROM files WHERE ext = '.txt' LIMIT 1").get() as { id: number }).id;
+    const { log, worker } = fake(() => "QUJD");
+    const { server, port } = await startServer({ db, embedder: null, token: "t", port: 0, previews: new Previews(() => worker) });
+    const image = async (id: unknown, token = "t") =>
+      ((await (await fetch(`http://127.0.0.1:${port}/preview?id=${id}`, { headers: { authorization: `Bearer ${token}` } })).json()) as { image?: string }).image;
+    expect(await image(live)).toBe("data:image/jpeg;base64,QUJD");
+    for (const id of [gone, txt, "../a.pdf", 9999]) expect(await image(id)).toBeNull();
+    expect(await image(live, "wrong")).toBeUndefined();
+    expect(log).toEqual(["/n/a.pdf"]);
+    server.close();
   });
 });
 

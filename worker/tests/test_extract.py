@@ -1,3 +1,5 @@
+import base64
+import io
 import json
 import os
 import subprocess
@@ -41,6 +43,17 @@ def test_cp1252_and_unicode_names():
     assert "naïve" in extract(CORPUS / "Documents/Notes/journal-2019.txt").text
     r = extract(CORPUS / "Documents/Notes/café menu ideas.md")
     assert r.ok and "Crème brûlée" in r.text
+
+
+def test_pdf_preview_is_a_small_jpeg():
+    from PIL import Image
+
+    from lsworker.server import handle
+
+    raw = base64.b64decode(handle({"op": "preview", "path": str(CORPUS / "Documents/Housing/lease.pdf")})["jpeg"])
+    with Image.open(io.BytesIO(raw)) as img:
+        assert img.format == "JPEG" and img.size == (132, 132)
+        assert img.convert("L").getextrema()[0] < 128  # something is drawn on the page
 
 
 def test_corrupt_pdf_fails_cleanly():

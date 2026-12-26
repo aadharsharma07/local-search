@@ -17,6 +17,7 @@ import {
   TYPE_DEBOUNCE_MS,
   typeLabel,
   type Hit,
+  type HitFile,
   type SetupInfo,
 } from "./logic.ts";
 import "./style.css";
@@ -407,7 +408,10 @@ function render(q: string) {
         img.src = convertFileSrc(f.path);
         img.onerror = () => img.replaceWith(document.createTextNode(typeLabel(f)));
         icon.append(img);
-      } else icon.textContent = typeLabel(f);
+      } else {
+        icon.textContent = typeLabel(f);
+        if (f.ext.toLowerCase() === ".pdf") void showPage(icon, f);
+      }
 
       const body = document.createElement("div");
       body.className = "body";
@@ -432,6 +436,17 @@ function render(q: string) {
       return li;
     }),
   );
+}
+
+/** Swap a PDF's label for a picture of its first page's top, once drawn. */
+async function showPage(icon: HTMLElement, f: HitFile) {
+  const src = await api?.preview(f).catch(() => null);
+  if (!src) return;
+  const img = document.createElement("img");
+  img.alt = typeLabel(f);
+  img.src = src;
+  icon.classList.add("page");
+  icon.replaceChildren(img);
 }
 
 function mark(text: string) {

@@ -114,6 +114,20 @@ export class Api {
     return this.call("/status");
   }
 
+  private previews = new Map<string, Promise<string | null>>();
+
+  /** A PDF's first page as a data: URL, or null. Asked for once per version of the file. */
+  preview(f: HitFile): Promise<string | null> {
+    const key = `${f.id}:${f.mtime}`;
+    let p = this.previews.get(key);
+    if (!p) {
+      p = this.call<{ image: string | null }>(`/preview?id=${f.id}`).then((r) => r.image);
+      p.catch(() => this.previews.delete(key)); // e.g. the daemon was restarting: ask again next time
+      this.previews.set(key, p);
+    }
+    return p;
+  }
+
   config(): Promise<{ roots: string[]; hotkey: string }> {
     return this.call("/config");
   }

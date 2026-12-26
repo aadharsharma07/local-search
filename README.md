@@ -102,6 +102,7 @@ app's own keyword search with the AI turned off, not Windows Search. The files a
 - 🧭 **Search harder.** One key press for when you only half remember the file.
 - 🔎 **Search by meaning.** Describe the file in plain words. Exact names, words and codes work too.
 - 🖼️ **Reads pictures and scans.** Finds text inside screenshots, photos and scanned PDFs.
+- 👀 **Shows a preview.** Results show a small picture of each photo and PDF, so you can spot the right one.
 - 📅 **Understands dates and amounts.** "Last spring", "three years ago" and "$84.12" all count.
 - ⚡ **Instant.** Press <kbd>Alt</kbd>+<kbd>Space</kbd> anywhere and results appear as you type.
 - 🔒 **Private.** The AI models run on your PC. There is no telemetry.

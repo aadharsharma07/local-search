@@ -20,6 +20,7 @@ import { openDb } from "./db/index.ts";
 import { EMBEDDINGGEMMA, HashEmbedder, LlamaEmbedder, type Embedder } from "./embed/index.ts";
 import { processQueue, scan, stateCounts } from "./ingest/index.ts";
 import { search, termWeights, type SearchOptions } from "./search/index.ts";
+import { Previews } from "./shared/previews.ts";
 import { WorkerClient } from "./shared/worker.ts";
 
 const HELP = `lsd — local-search daemon
@@ -414,7 +415,8 @@ async function main() {
     });
     const token = writeToken();
     const popup = { roots: cfg.roots, hotkey: cfg.hotkey };
-    const { server, port } = await startServer({ db, embedder, token, port: cfg.port, indexer, searchOpts, deep, popup, tier: models.tier });
+    const previews = new Previews(() => new WorkerClient(defaultPython()));
+    const { server, port } = await startServer({ db, embedder, token, port: cfg.port, indexer, searchOpts, deep, popup, previews, tier: models.tier });
     log(
       `listening on http://127.0.0.1:${port} · token in ${join(DATA_DIR, "token")} · rerank ${cfg.rerank ? "on" : "off"} · ` +
         `expand ${cfg.expand ? "on" : "off"} · search harder ${deep ? "on demand" : "off"}`,
@@ -424,6 +426,7 @@ async function main() {
       indexer.stop();
       server.close();
       worker.close();
+      previews.close();
       await deepLoader?.close();
       await organizerLoader?.close();
       await embedder.close();
