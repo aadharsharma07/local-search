@@ -40,6 +40,9 @@ let inflight: AbortController | null = null;
 let statusTimer: number | undefined;
 /** True while the setup or folders screen covers the search; clicking elsewhere then keeps it open. */
 let panelOpen = false;
+/** Set once the first start is over. Until then a lost focus must not hide a setup screen still on its way. */
+let started = false;
+let blurredEarly = false;
 
 /** Read the port and token the daemon wrote, and let thumbnails load from the indexed folders. */
 async function connect(): Promise<boolean> {
@@ -99,6 +102,7 @@ function button(text: string, onclick: () => void, cls = ""): HTMLButtonElement 
 /** Cover the search with a screen (setup, folders), or uncover it with null. */
 function showPanel(...content: Node[]) {
   panelOpen = content.length > 0;
+  if (panelOpen) blurredEarly = false;
   panel.className = "";
   document.body.classList.toggle("setup", panelOpen);
   panel.hidden = !panelOpen;
@@ -562,6 +566,9 @@ async function onShown() {
       }
     })();
     await starting.finally(() => (starting = null));
+    started = true;
+    // No setup was needed: do what the click elsewhere asked for.
+    if (blurredEarly && !document.hasFocus()) return hide();
   }
   if (panelOpen) return;
   setNote("");
@@ -572,9 +579,14 @@ async function onShown() {
   statusTimer = window.setInterval(() => void refreshStatus(), 3000);
 }
 
-void listen("popup://shown", () => void onShown());
+void listen("popup://shown", () => {
+  blurredEarly = false;
+  void onShown();
+});
 void listen("popup://blur", () => {
-  if (!opening && !panelOpen) void hide();
+  if (opening || panelOpen) return;
+  if (started) void hide();
+  else blurredEarly = true;
 });
 void getCurrentWebview().onDragDropEvent(({ payload: e }) => {
   dropTarget?.hover(e.type === "enter" || e.type === "over");
