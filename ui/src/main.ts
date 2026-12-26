@@ -465,7 +465,8 @@ async function runSearch(q: string, mode: "typing" | "commit" | "deep") {
   try {
     const r = mode === "typing" ? await api.search(q, { signal: ctl.signal }) : await session.commit(q, mode === "deep");
     if (ctl.signal.aborted || input.value !== q) return;
-    const keep = shownFor === q ? hits[selected]?.files[0]?.id : undefined;
+    // Repeating a search keeps the selection; searching harder is asking for a new best result.
+    const keep = mode !== "deep" && shownFor === q ? hits[selected]?.files[0]?.id : undefined;
     hits = r.hits;
     shownFor = q;
     const again = hits.findIndex((h) => h.files[0]?.id === keep);
