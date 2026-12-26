@@ -99,7 +99,7 @@ def main() -> None:
     text_pdf(p, [
         "NORDHEM FURNITURE - Order Confirmation",
         "Order number: 88123        Order date: 2023-03-14",
-        "Ship to: A. Customer, 41 Maple Row, Waterloo ON",
+        "Ship to: A. Customer, 41 Maple Row, Springfield",
         "",
         "Item                                   Qty    Price",
         "Ergonomic office chair, mesh back, grey   1   $189.00",
@@ -179,7 +179,7 @@ def main() -> None:
     draw_lines(c, [
         (72, 14, "RESIDENTIAL TENANCY AGREEMENT"),
         (100, 11, "Landlord: Cedar Court Properties. Tenant: A. Customer."),
-        (118, 11, "Premises: Unit 3B, 77 Fake Street, Waterloo ON"),
+        (118, 11, "Premises: Unit 3B, 77 Fake Street, Springfield"),
         (136, 11, "Term: September 1, 2022 to August 31, 2023."),
     ])
     draw_lines(c, [
@@ -190,12 +190,12 @@ def main() -> None:
     files["Documents/Housing/lease.pdf"] = "2022-08-15"
 
     # 9. Markdown lecture notes
-    write(ROOT / "Documents/School/MATH 136/lecture-07.md", (
+    write(ROOT / "Documents/School/MATH 201/lecture-07.md", (
         "# Lecture 7: Eigenvalues and eigenvectors\n\n"
         "An eigenvector v of A satisfies Av = λv. Find eigenvalues from det(A - λI) = 0.\n\n"
         "## Diagonalization\n\nA is diagonalizable when it has n linearly independent eigenvectors.\n"
         "Then A = PDP⁻¹ with eigenvalues on the diagonal of D.\n"))
-    files["Documents/School/MATH 136/lecture-07.md"] = "2024-10-03"
+    files["Documents/School/MATH 201/lecture-07.md"] = "2024-10-03"
 
     # 10. Code
     write(ROOT / "Code/tools/fuzzy_match.py", (

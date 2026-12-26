@@ -180,7 +180,7 @@ person. The quality bar stays on hand-written searches and searches made from re
 ## Sprint 5: any Windows PC
 
 Goal: someone with a different Windows PC clones the repo, runs `pnpm lsd setup`, and gets models
-that fit their machine. Until now the model choice was hard-coded for one 8 GB GPU.
+that fit their machine. Until now the model choice was hard-coded for one GPU size.
 
 ### Tiers from a hardware profile, not whichllm
 
@@ -258,7 +258,7 @@ separate programs, and when the logon script didn't run, the popup could only sh
 ### MIT licence, so PDFium instead of PyMuPDF
 
 PyMuPDF is AGPL, and its terms would have covered the whole installer. The worker now reads PDFs with
-pypdfium2 (Apache/BSD). Compared on about 220 real PDFs, 1,225 pages:
+pypdfium2 (Apache/BSD). Compared on a private set of real PDFs, by totals only:
 
 - No file failed that worked before, and no page moved between "has text" and "needs OCR".
 - 99.6% of words are the same on average. Four very short files differ by more than 5%.

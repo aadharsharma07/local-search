@@ -1,13 +1,10 @@
 # Architecture
 
-The full blueprint, with diagrams, is published at
-https://claude.ai/artifact/KQ2fc5BmZG7iT2JMT54Qcz (private to the owner). This file is the short
-version that lives next to the code.
+How the pieces fit together. The reasons behind them are in [DECISIONS.md](DECISIONS.md).
 
 ## Scope (v1)
 
-- Personal tool for any Windows 10/11 PC. Built and tuned on a mid-range desktop with an 8 GB GPU;
-  `lsd setup` picks a model tier per machine (GPU, small GPU, CPU-only, minimal; see `models.ts`).
+- Personal tool for any Windows 10/11 PC. `lsd setup` picks a model tier per machine (GPU, small GPU, CPU-only, minimal; see `models.ts`).
 - Job: find the file. Ranked results in ≤300 ms for filename-like queries, ≤700 ms for semantic ones.
 - Indexes PDF, docx, txt/md and images (OCR text, plus metadata stored in the image). Not code,
   email, audio, video, archives or cloud-only files, and not program, game or code-project folders.
