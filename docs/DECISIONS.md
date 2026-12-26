@@ -275,3 +275,30 @@ every install redo OCR on all its images. Existing PDFs keep the text they have.
 `scripts/licenses.mjs` writes `THIRD-PARTY-NOTICES.txt` into the installer and stops the build if a
 package is GPL, AGPL or has no licence. The models are not in the installer; they are downloaded under
 their own terms, and the search model (EmbeddingGemma) is under Google's Gemma terms, not MIT.
+
+## Benchmark: vague searches
+
+The generated stress set's own searches are too easy to judge search harder: plain search already puts
+nine in ten first. `fixtures/stress/generate.py` now also writes `vague.json`: 30 searches for the same
+invented files, worded the way someone half remembers them. They were fixed before the first run.
+
+| Searches | Mode | First | Top 5 | MRR | p50 |
+|---|---|---|---|---|---|
+| Vague (30) | keywords only | 23.3% | 43.3% | 0.324 | 1 ms |
+| Vague (30) | plain | 70.0% | 86.7% | 0.799 | 17 ms |
+| Vague (30) | search harder | 90.0% | 96.7% | 0.927 | 1.0 s |
+| Easy (32) | keywords only | 71.9% | 75.0% | 0.745 | 1 ms |
+| Easy (32) | plain | 90.6% | 93.8% | 0.931 | 20 ms |
+| Easy (32) | search harder | 84.4% | 100% | 0.905 | 1.0 s |
+
+- Search harder clearly helps when the wording is vague. On easy searches it finds the last few files but
+  sometimes moves a correct first result down, so it stays on request.
+- "Keywords only" is plain search without the embedder, not Windows Search.
+- One PC, invented files, and both written by the project, so this is a guide, not real-world accuracy. On
+  the small hand-written set of real searches it made no overall difference (Sprint 4).
+
+To repeat plain against search harder, generate and index the set as described in the script, then run
+`pnpm lsd bench --deep --db <out-dir>/stress.sqlite --testset <out-dir>/vague.json`.
+
+Searching harder now also selects the new first result. It used to keep the earlier selection, so Enter
+could open the file it had just ranked lower.

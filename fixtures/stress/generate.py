@@ -5,7 +5,8 @@ All people, companies, places and numbers are invented. Nothing here comes from 
     worker/.venv/Scripts/python fixtures/stress/generate.py <out-dir>      (Windows)
     worker/.venv/bin/python fixtures/stress/generate.py <out-dir>          (Mac)
 
-Writes the corpus and <out-dir>/queries.json (root ".", so paths are relative to it), then:
+Writes the corpus, <out-dir>/queries.json and <out-dir>/vague.json (root ".", so paths are relative
+to it), then:
 
     pnpm lsd index --db <out-dir>/stress.sqlite --roots <out-dir>/files
     pnpm lsd bench --db <out-dir>/stress.sqlite --testset <out-dir>/queries.json
@@ -15,6 +16,9 @@ findable only through metadata (EXIF date/description, Windows keywords, PNG tit
 origin, folders that must be skipped (code project, game install, loose code), and ~50 filler files
 so ranking isn't trivial. The searches were written together with the files, so they flatter the
 search: this measures the mechanics, not real-world recall.
+
+vague.json asks for the same files the way someone half remembers them, avoiding the files' own words.
+It was fixed before its first run, so don't edit it to suit a result: add searches instead.
 """
 
 from __future__ import annotations
@@ -266,6 +270,40 @@ def main() -> None:
     q("drill I bought in march", hardware)
     q("receipts from june 2026", pharmacy)
 
+    # Vague searches: described from memory, not in the files' words.
+    vague = [{"q": text, "expected": [str(p.relative_to(out))]} for text, p in [
+        ("how much do I pay the landlord every month", lease),
+        ("am I allowed to have a pet in my apartment", lease),
+        ("what the city charged me for the taps and drains", bill),
+        ("what it cost to get the kitten her shots", vet),
+        ("what I pay to work out each month", gym),
+        ("antibiotics I was prescribed", pharmacy),
+        ("the time I bought milk and eggs", grocery),
+        ("power tool I bought to put up shelves", hardware),
+        ("was my cholesterol ok", labs),
+        ("blood work from the doctor", labs),
+        ("where did I stay on the east coast last summer", hotel),
+        ("papers I signed promising to keep company secrets", nda),
+        ("when are my exams this winter", syllabus),
+        ("how to keep my bread culture alive", starter),
+        ("meeting where we agreed to get rid of the old import tool", sync),
+        ("how much money did the government give me back", tax),
+        ("how much was left in my account at the end of spring", stmt),
+        ("my plane ticket to portugal", shot1),
+        ("the popup saying I don't have permission", shot2),
+        ("job application for a financial company", r_bank),
+        ("CV for helping teach a class", r_ta),
+        ("the version of my CV with the predictions project", r_final),
+        ("what I charged the pastry shop for their new branding", inv),
+        ("work I did for the dentist", DL / "invoice-2026-05-pinecrest.pdf"),
+        ("bill I sent to the bookshop", DL / "invoice-2026-07-arbor.pdf"),
+        ("headshot for my travel document", passport),
+        ("picture of my puppy", dog),
+        ("branding for the cafe", logo),
+        ("photo of the sun going down by the ocean", beach),
+        ("my old job history from a couple of years ago", r_old),
+    ]]
+
     # Folders that must be skipped, with decoy words that would otherwise match the searches above.
     write_text(DT / "SomeTool" / "package.json", '{"name": "some-tool"}\n', "2026-05-01")
     write_text(DT / "SomeTool" / "README.md", "Fernwood Coffee logo export script and tofino sunset demo.\n", "2026-05-01")
@@ -300,9 +338,15 @@ def main() -> None:
         "now": NOW,
         "queries": queries,
     }, indent=2), encoding="utf-8")
+    (out / "vague.json").write_text(json.dumps({
+        "about": "Vague searches for the same invented files, avoiding their words. Fixed before the first run.",
+        "root": ".",
+        "now": NOW,
+        "queries": vague,
+    }, indent=2), encoding="utf-8")
     n = sum(1 for p in files.rglob("*") if p.is_file())
     images = sum(1 for x in queries if Path(x["expected"][0]).suffix.lower() in {".png", ".jpg", ".jpeg"})
-    print(f"{n} files, {len(queries)} searches ({images} for images) -> {out}")
+    print(f"{n} files, {len(queries)} searches ({images} for images), {len(vague)} vague -> {out}")
 
 
 if __name__ == "__main__":

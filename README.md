@@ -4,8 +4,8 @@
 
 # local-search
 
-**Find any file on your PC by describing it.**<br>
-Private AI search for Windows that runs entirely on your own computer.
+**Can't remember what the file was called? Search harder.**<br>
+Describe it however you remember it, and AI running on your own PC works out which file you mean.
 
 [![Release](https://img.shields.io/github/v/release/aadharsharma07/local-search?label=release&color=2f5fd0)](https://github.com/aadharsharma07/local-search/releases/latest)
 [![CI](https://github.com/aadharsharma07/local-search/actions/workflows/ci.yml/badge.svg)](https://github.com/aadharsharma07/local-search/actions/workflows/ci.yml)
@@ -15,31 +15,91 @@ Private AI search for Windows that runs entirely on your own computer.
 
 ### [⬇ Download for Windows](https://github.com/aadharsharma07/local-search/releases/latest)
 
-[Features](#features) · [Install](#install) · [Shortcuts](#shortcuts) · [How it works](#how-it-works) · [FAQ](#faq) · [Build from source](#build-from-source)
+[Search harder](#search-harder) · [Benchmarks](#benchmarks) · [Features](#features) · [Install](#install) · [Shortcuts](#shortcuts) · [How it works](#how-it-works) · [FAQ](#faq) · [Build from source](#build-from-source)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/search-dark.png">
-  <img src="docs/images/search-light.png" width="760" alt="Searching for 'flight to vancouver confirmation code' finds a screenshot by the text inside it">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/harder-dark.png">
+  <img src="docs/images/harder-light.png" width="760" alt="Search harder finds '2026-02-11 sync.md' for 'meeting where we agreed to get rid of the old import tool'">
 </picture>
 
-<sub>The booking is a screenshot with a meaningless name. It was found by the text inside the picture. (Sample files.)</sub>
+<sub>The note only says "decided to drop the legacy importer". Search harder still puts it first. (All files shown are made up.)</sub>
 
 </div>
 
-## Why
+## Search harder
 
-You remember what a file was about, not what it was called or exactly how it was worded.
-local-search reads your documents, scans and screenshots, then finds them from the way you would
-describe them:
+You rarely remember a file's name, or how it was worded. You remember roughly what it was about. Type
+that, and results appear as you type. If the right file isn't at the top, press
+<kbd>Shift</kbd>+<kbd>Enter</kbd>.
 
-- *what was my rent at the old apartment*
-- *dentist receipt last spring*
-- *how much was my electricity bill in January 2024*
+**Search harder** then does what you would do yourself, in about a second:
 
-No account, no cloud and no subscription. Your files never leave your PC.
+1. **Rephrases your search.** A small language model thinks of other ways the file might put it.
+2. **Searches again** with each version, and combines the results.
+3. **Reads the best matches** with a second model, and puts the one that really answers you first.
+
+<table>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/plain-dark.png">
+        <img src="docs/images/plain-light.png" alt="Normal search puts the right note third">
+      </picture>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/harder-dark.png">
+        <img src="docs/images/harder-light.png" alt="Search harder puts the right note first">
+      </picture>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><b>Normal search:</b> the right note is third</td>
+    <td align="center"><b>Search harder:</b> it's first</td>
+  </tr>
+</table>
+
+It all happens on your PC: no account, no cloud and no subscription. The models load when you first use
+it, which takes a few seconds, and free their memory after ten idle minutes. It needs 16 GB of RAM, or a
+GPU with 3 GB of memory or more ([details](#requirements)).
+
+## Benchmarks
+
+**Half-remembered searches.** 30 vague descriptions that avoid the file's own words, such as *"papers I
+signed promising to keep company secrets"* for a non-disclosure agreement:
+
+| | Right file first | In the top five | Typical time |
+|---|---|---|---|
+| Keywords only | 23% | 43% | 1 ms |
+| local-search | 70% | 87% | 17 ms |
+| **local-search + Search harder** | **90%** | **97%** | 1.0 s |
+
+**Straightforward searches.** 32 searches like *"water bill from april"*:
+
+| | Right file first | In the top five | Typical time |
+|---|---|---|---|
+| Keywords only | 72% | 75% | 1 ms |
+| local-search | **91%** | 94% | 20 ms |
+| local-search + Search harder | 84% | **100%** | 1.0 s |
+
+So normal search is the better first try when you know what you're looking for. Search harder is for when
+you don't, which is why it's one key away and not always on.
+
+**Typical time by PC:**
+
+| | GPU | No GPU |
+|---|---|---|
+| Normal search | 20 ms | 42 ms |
+| Search harder | 1.0 s | 3.8 s |
+
+<sub>Measured on one desktop PC with 87 invented files, so treat these as a guide. "Keywords only" is this
+app's own keyword search with the AI turned off, not Windows Search. The files and searches are in
+[`fixtures/stress`](fixtures/stress/generate.py), and the method is in
+[docs/DECISIONS.md](docs/DECISIONS.md#benchmark-vague-searches).</sub>
 
 ## Features
 
+- 🧭 **Search harder.** One key press for when you only half remember the file.
 - 🔎 **Search by meaning.** Describe the file in plain words. Exact names, words and codes work too.
 - 🖼️ **Reads pictures and scans.** Finds text inside screenshots, photos and scanned PDFs.
 - 📅 **Understands dates and amounts.** "Last spring", "three years ago" and "$84.12" all count.
@@ -49,6 +109,14 @@ No account, no cloud and no subscription. Your files never leave your PC.
 - 🚫 **You choose what it reads.** Pick the folders, and list file types, names or folders to never search.
 - 🎮 **Stays out of the way.** Indexing pauses while you play games or run on battery.
 - 💻 **Fits your computer.** Picks models to suit your GPU and memory, and works without a GPU.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/search-dark.png">
+    <img src="docs/images/search-light.png" width="600" alt="A flight booking found by the text inside a screenshot">
+  </picture><br>
+  <sub>A flight booking, found by the text inside a screenshot.</sub>
+</p>
 
 **File types:** PDF, Word (`.docx`), images (`.png`, `.jpg`, `.webp`, `.bmp`, `.tif`, `.gif`) and text
 (`.txt`, `.md`, `.csv`, `.json`, `.log` and similar).
@@ -116,10 +184,10 @@ background:
 | Key | What it does |
 |---|---|
 | <kbd>Alt</kbd>+<kbd>Space</kbd> | Open or close the search window |
+| <kbd>Shift</kbd>+<kbd>Enter</kbd> | **Search harder** |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Move through the results |
 | <kbd>Enter</kbd> | Open the file |
 | <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Show it in its folder |
-| <kbd>Shift</kbd>+<kbd>Enter</kbd> | Search harder: slower and more thorough |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd> | Copy the file's path |
 | <kbd>Esc</kbd> | Close |
 
@@ -134,6 +202,8 @@ flowchart LR
   I --> S
   S --> R[Ranked results]
   R -. files you open .-> S
+  R == "Shift+Enter" ==> H[Search harder<br>rephrase, search again,<br>re-read the best matches]
+  H ==> B[Best match first]
 ```
 
 1. **Reading.** A background worker extracts the text of each file. Scans and pictures go through
@@ -142,13 +212,8 @@ flowchart LR
    from EmbeddingGemma, in sqlite-vec).
 3. **Searching.** Your words are matched by keyword, meaning and file name at once, and the lists are
    merged. Dates, amounts and file types you mention move matching files up.
-4. **Searching harder.** <kbd>Shift</kbd>+<kbd>Enter</kbd> also has small language models rephrase your
-   search and re-check the best results.
-
-**Speed.** On our invented benchmark files, a typical search took about 20 ms with a GPU and 42 ms
-without one, and the right file was in the top five 94% of the time (100% with search harder). That is
-one PC and a small test set, so treat it as a guide. The method is in
-[docs/DECISIONS.md](docs/DECISIONS.md).
+4. **Searching harder.** A 1.7B model writes other phrasings of your search. Their results are merged with
+   the original's, which counts double, and a 0.6B Qwen3 reranker reorders the top five.
 
 **Built with** [Tauri](https://tauri.app), [Node.js](https://nodejs.org),
 [SQLite](https://sqlite.org), [sqlite-vec](https://github.com/asg017/sqlite-vec),
